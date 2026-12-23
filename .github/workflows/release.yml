@@ -1,0 +1,48 @@
+name: OpenCowork Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  proxy-binaries:
+    name: Build Cross-Platform Go Capability Proxy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: packages/egress-proxy/go.mod
+      - name: Cross-compile static proxy binaries
+        working-directory: packages/egress-proxy
+        run: |
+          mkdir -p ../../dist
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="-s -w" \
+              -o "../../dist/opencowork-egress-proxy-${GOOS}-${GOARCH}${EXT}" ./cmd/egress-proxy
+          done
+          (cd ../../dist && sha256sum opencowork-egress-proxy-* > CHECKSUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: egress-proxy-binaries
+          path: dist/
+
+  rust-broker:
+    name: Verify Rust Host Broker
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked

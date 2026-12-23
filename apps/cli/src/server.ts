@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,7 +9,9 @@ import { MCPBroker, type MCPToolSchema } from "../../../packages/mcp-broker/src/
 import { scanTextContent } from "../../../packages/plugin-sdk/src/index.ts";
 import { assessPromptInjection } from "../../../packages/agent-core/src/pi-defense.ts";
 import { evaluatePolicy, type PolicyMode } from "../../../packages/agent-core/src/policy-engine.ts";
-import { packageSandboxedArtifact } from "../../../packages/agent-core/src/artifacts.ts";
+import { buildLineDiff, packageSandboxedArtifact } from "../../../packages/agent-core/src/artifacts.ts";
+import { generateOfficeDeliverable, type OfficeDocSpec, type OfficeFormat } from "../../../packages/agent-core/src/office.ts";
+import { findChromeBinary, snapshotUrlEphemeral } from "../../../packages/browser-engine/src/index.ts";
 import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
@@ -201,7 +203,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "0.3.0-alpha",
+          version: "1.0.0",
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -328,9 +330,74 @@ export async function startControlPlaneServer(
         return;
       }
 
+      if (method === "POST" && pathname === "/api/diff") {
+        const body = JSON.parse(await readBody(req)) as { before?: string; after?: string };
+        if (typeof body.before !== "string" || typeof body.after !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "before and after strings required." });
+          return;
+        }
+        writeJson(res, 200, buildLineDiff(body.before, body.after));
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/office/generate") {
+        const body = JSON.parse(await readBody(req)) as Partial<OfficeDocSpec>;
+        const validFormats = new Set<OfficeFormat>(["docx", "xlsx", "pptx", "pdf"]);
+        if (!body.format || !validFormats.has(body.format)) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "format must be docx, xlsx, pptx, or pdf." });
+          return;
+        }
+        const safeName = (body.filename ?? `deliverable.${body.format}`).replace(/[^A-Za-z0-9._-]/g, "_");
+        const tmpDir = mkdtempSync(join(tmpdir(), "ocw-api-office-"));
+        const wsDir = join(tmpDir, "workspace");
+        mkdirSync(wsDir, { recursive: true });
+        try {
+          const driver = new BubblewrapDriver();
+          const sbx = driver.createSession("office-api", [{ label: "ws", hostPath: wsDir, mode: "rw" }]);
+          const spec: OfficeDocSpec = {
+            format: body.format,
+            filename: safeName,
+            ...(body.title !== undefined ? { title: body.title } : {}),
+            ...(body.paragraphs !== undefined ? { paragraphs: body.paragraphs } : {}),
+            ...(body.sheetName !== undefined ? { sheetName: body.sheetName } : {}),
+            ...(body.rows !== undefined ? { rows: body.rows } : {}),
+            ...(body.slides !== undefined ? { slides: body.slides } : {}),
+          };
+          const out = await generateOfficeDeliverable(driver, sbx, sbx.mounts[0]!, spec);
+          const buf = readFileSync(out.hostPath);
+          const sha256 = createHash("sha256").update(buf).digest("hex");
+          writeJson(res, 200, {
+            format: out.format,
+            filename: safeName,
+            bytes: out.bytes,
+            sha256,
+            base64: buf.toString("base64"),
+          });
+        } finally {
+          rmSync(tmpDir, { recursive: true, force: true });
+        }
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/browser/snapshot") {
+        const body = JSON.parse(await readBody(req)) as { url?: string };
+        if (typeof body.url !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "url string required." });
+          return;
+        }
+        const chromeBin = findChromeBinary();
+        if (!chromeBin) {
+          writeJson(res, 503, { error: "ERR_BROWSER_MISSING", message: "No Chrome/Chromium binary available." });
+          return;
+        }
+        const snap = await snapshotUrlEphemeral(body.url, { chromeBin });
+        writeJson(res, 200, snap);
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "1.0.0-rc.1",
+          version: "1.0.0",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           status: "verified",
