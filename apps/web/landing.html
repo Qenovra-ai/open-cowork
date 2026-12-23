@@ -1,0 +1,1422 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpenCowork — Hardened Enterprise AI Coworker</title>
+  <meta name="description" content="Open-source, model-agnostic, multi-key hardened AI coworker. Zero-root-mount sandboxing, host-only credential injection, ephemeral browser, sandboxed Office/PDF, and zero external dependencies." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* =====================================================================
+       OpenCowork Enterprise Design System
+       Direction: Precision Architectural Editorial (Light alabaster + Dark slate)
+       Palette: Cobalt #1D4ED8 · Emerald #047857 · Amber #B45309 · Carbon #0A0E14
+       Zero purple neon / zero slop. Respects prefers-reduced-motion.
+       ===================================================================== */
+    :root {
+      --bg: #F6F7F9;
+      --surface: #FFFFFF;
+      --surface-subtle: #F1F3F6;
+      --line: #E2E6EC;
+      --line-strong: #CBD3DE;
+      --ink: #0B1220;
+      --ink-2: #3F4B5E;
+      --ink-3: #64748B;
+
+      --dark-bg: #0A0E14;
+      --dark-surface: #111824;
+      --dark-surface-2: #161F2E;
+      --dark-line: rgba(148, 163, 184, 0.16);
+      --dark-line-strong: rgba(148, 163, 184, 0.28);
+      --dark-ink: #F1F5F9;
+      --dark-ink-2: #B0BDCE;
+      --dark-ink-3: #7E8FA6;
+
+      --accent: #1D4ED8;
+      --accent-hover: #1E40AF;
+      --accent-soft: #EFF6FF;
+      --accent-dark: #60A5FA;
+
+      --ok: #047857;
+      --ok-soft: #ECFDF5;
+      --ok-dark: #34D399;
+
+      --warn: #B45309;
+      --warn-soft: #FFFBEB;
+      --warn-dark: #FBBF24;
+
+      --bad: #B91C1C;
+      --bad-soft: #FEF2F2;
+      --bad-dark: #F87171;
+
+      --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --radius-xl: 18px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --shadow-sm: 0 1px 2px rgba(11, 18, 32, 0.04);
+      --shadow-md: 0 8px 24px -8px rgba(11, 18, 32, 0.08), 0 1px 3px rgba(11, 18, 32, 0.04);
+      --shadow-lg: 0 24px 60px -18px rgba(11, 18, 32, 0.16), 0 2px 6px rgba(11, 18, 32, 0.05);
+      --container: 1200px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1.62;
+      color: var(--ink);
+      background: var(--bg);
+      overflow-x: hidden;
+    }
+    h1, h2, h3, h4 {
+      font-family: var(--font-display);
+      letter-spacing: -0.028em;
+      line-height: 1.12;
+      margin: 0;
+    }
+    p { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    button { font-family: inherit; cursor: pointer; }
+    .container { max-width: var(--container); margin: 0 auto; padding: 0 24px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+
+    /* Focus rings */
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+    /* Reading progress bar */
+    #scrollProgress {
+      position: fixed; top: 0; left: 0; height: 2px; width: 0%;
+      background: linear-gradient(90deg, var(--accent), #0284C7, var(--ok));
+      z-index: 120; pointer-events: none; transition: width 60ms linear;
+    }
+
+    /* Sticky Header */
+    .nav-wrap {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(246, 247, 249, 0.82);
+      backdrop-filter: saturate(160%) blur(14px);
+      -webkit-backdrop-filter: saturate(160%) blur(14px);
+      border-bottom: 1px solid transparent;
+      transition: border-color 220ms var(--ease-out), background 220ms var(--ease-out);
+    }
+    .nav-wrap.scrolled {
+      border-bottom-color: var(--line);
+      background: rgba(255, 255, 255, 0.9);
+    }
+    nav.topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 64px; gap: 16px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-family: var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .brand-mark { width: 28px; height: 28px; flex-shrink: 0; }
+    .brand-ver {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+      padding: 2px 7px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--line); color: var(--ink-3);
+    }
+    .nav-links { display: flex; align-items: center; gap: 24px; }
+    .nav-links a {
+      font-size: 13.5px; font-weight: 500; color: var(--ink-2);
+      transition: color 160ms var(--ease-out);
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .mobile-toggle {
+      display: none; background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--radius-sm); padding: 7px; color: var(--ink);
+    }
+    .mobile-menu {
+      display: none; flex-direction: column; gap: 4px;
+      padding: 12px 24px 18px; border-top: 1px solid var(--line); background: var(--surface);
+    }
+    .mobile-menu.open { display: flex; }
+    .mobile-menu a { padding: 8px 0; font-size: 14px; font-weight: 500; color: var(--ink-2); border-bottom: 1px solid var(--surface-subtle); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: 40px; padding: 0 16px; border-radius: var(--radius-sm);
+      font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em;
+      border: 1px solid transparent;
+      transition: transform 140ms var(--ease-out), background 160ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+      white-space: nowrap;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-sm { height: 34px; padding: 0 13px; font-size: 13px; }
+    .btn-lg { height: 46px; padding: 0 22px; font-size: 14.5px; border-radius: 8px; }
+    .btn-primary {
+      background: var(--ink); color: #FFFFFF; box-shadow: var(--shadow-sm);
+    }
+    .btn-primary:hover { background: #1E293B; box-shadow: 0 6px 18px -6px rgba(11,18,32,0.35); }
+    .btn-cobalt {
+      background: var(--accent); color: #FFFFFF; box-shadow: 0 1px 2px rgba(29,78,216,0.2);
+    }
+    .btn-cobalt:hover { background: var(--accent-hover); box-shadow: 0 8px 20px -8px rgba(29,78,216,0.55); }
+    .btn-secondary {
+      background: var(--surface); color: var(--ink); border-color: var(--line-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-secondary:hover { background: var(--surface-subtle); border-color: #94A3B8; }
+    .btn-ghost-dark {
+      background: rgba(255,255,255,0.06); color: var(--dark-ink);
+      border-color: var(--dark-line-strong);
+    }
+    .btn-ghost-dark:hover { background: rgba(255,255,255,0.12); }
+
+    /* Pills & Eyebrows */
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
+      letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 14px;
+    }
+    .dark .eyebrow { color: var(--accent-dark); }
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 4px 11px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
+      background: var(--surface); border: 1px solid var(--line); color: var(--ink-2);
+      box-shadow: var(--shadow-sm);
+    }
+    .pulse-dot {
+      width: 7px; height: 7px; border-radius: 999px; background: var(--ok);
+      box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.45);
+      animation: pulseRing 2.6s ease-out infinite;
+    }
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.45); }
+      70% { box-shadow: 0 0 0 7px rgba(4, 120, 87, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(4, 120, 87, 0); }
+    }
+
+    /* Section framing */
+    section { padding: 88px 0; position: relative; }
+    section.dark { background: var(--dark-bg); color: var(--dark-ink); }
+    section.surface { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .section-head { max-width: 680px; margin-bottom: 44px; }
+    .section-head h2 { font-size: clamp(28px, 3.6vw, 40px); font-weight: 700; margin-bottom: 14px; }
+    .section-head p { font-size: 16px; color: var(--ink-2); max-width: 60ch; }
+    .dark .section-head p { color: var(--dark-ink-2); }
+
+    /* Hero with subtle architectural blueprint grid */
+    .hero {
+      padding: 64px 0 80px;
+      background:
+        radial-gradient(900px 420px at 78% 12%, rgba(29, 78, 216, 0.08), transparent 60%),
+        radial-gradient(700px 360px at 14% 0%, rgba(4, 120, 87, 0.055), transparent 55%),
+        var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.18) 70%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.18) 70%, transparent 100%);
+    }
+    .hero-grid {
+      position: relative; z-index: 1;
+      display: grid; grid-template-columns: 1.04fr 0.96fr; gap: 48px; align-items: center;
+    }
+    .hero h1 {
+      font-size: clamp(36px, 4.9vw, 58px);
+      font-weight: 800; letter-spacing: -0.04em; line-height: 1.05;
+      color: var(--ink); margin: 18px 0 20px;
+    }
+    .hero h1 .ink-accent {
+      background: linear-gradient(120deg, #0B1220 0%, #1D4ED8 62%, #047857 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .hero-lead { font-size: 17px; line-height: 1.62; color: var(--ink-2); max-width: 54ch; margin-bottom: 28px; }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 22px; }
+    .cmd-bar {
+      display: inline-flex; align-items: center; gap: 12px; max-width: 100%;
+      padding: 10px 12px 10px 14px; border-radius: var(--radius-sm);
+      background: var(--dark-bg); color: #E2E8F0;
+      border: 1px solid #1E293B; box-shadow: var(--shadow-md);
+      font-family: var(--font-mono); font-size: 12.5px;
+    }
+    .cmd-bar span.prompt { color: #34D399; user-select: none; }
+    .cmd-bar code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .copy-btn {
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+      color: #CBD5E1; border-radius: 5px; padding: 4px 8px;
+      font-family: var(--font-mono); font-size: 11px;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.16); color: #FFFFFF; }
+    .copy-btn.copied { background: rgba(5, 150, 105, 0.25); border-color: rgba(52, 211, 153, 0.4); color: #6EE7B7; }
+
+    /* Hero Interactive Console Frame */
+    .console-frame {
+      background: var(--dark-bg); color: var(--dark-ink);
+      border: 1px solid #1F2937; border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg); overflow: hidden;
+    }
+    .console-top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: #0F1520; border-bottom: 1px solid var(--dark-line);
+    }
+    .console-dots { display: flex; gap: 6px; }
+    .console-dots i { width: 9px; height: 9px; border-radius: 999px; background: #334155; display: block; }
+    .console-dots i:first-child { background: #EF4444; opacity: 0.75; }
+    .console-dots i:nth-child(2) { background: #F59E0B; opacity: 0.75; }
+    .console-dots i:nth-child(3) { background: #10B981; opacity: 0.75; }
+    .console-tabs { display: flex; gap: 4px; }
+    .console-tab {
+      background: transparent; border: 1px solid transparent; color: var(--dark-ink-3);
+      font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+      padding: 4px 10px; border-radius: 5px; transition: all 160ms var(--ease-out);
+    }
+    .console-tab:hover { color: var(--dark-ink); }
+    .console-tab.active { background: #1A2434; border-color: var(--dark-line-strong); color: #FFFFFF; }
+    .console-body { padding: 18px; font-family: var(--font-mono); font-size: 12px; line-height: 1.72; min-height: 295px; }
+    .log-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 6px; border: 1px solid transparent; }
+    .log-row:nth-child(odd) { background: rgba(255,255,255,0.025); }
+    .log-k { color: var(--dark-ink-2); }
+    .log-v-ok { color: var(--ok-dark); font-weight: 600; white-space: nowrap; }
+    .log-v-block { color: var(--warn-dark); font-weight: 600; white-space: nowrap; }
+    .log-v-blue { color: var(--accent-dark); font-weight: 600; white-space: nowrap; }
+    .console-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 16px; background: #0F1520; border-top: 1px solid var(--dark-line);
+      font-family: var(--font-mono); font-size: 11px; color: var(--dark-ink-3);
+    }
+
+    /* Metrics Strip */
+    .metrics-strip { padding: 34px 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+    .metric { padding: 4px 18px 4px 0; border-right: 1px solid var(--line); }
+    .metric:last-child { border-right: none; }
+    .metric-val {
+      font-family: var(--font-display); font-size: clamp(26px, 3vw, 34px);
+      font-weight: 800; letter-spacing: -0.035em; color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-lbl { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+
+    /* Three-pillar Problem/Solution Cards */
+    .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .pillar-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+      padding: 26px; box-shadow: var(--shadow-sm);
+      transition: transform 220ms var(--ease-out), border-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+    }
+    .pillar-card:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: var(--shadow-md); }
+    .icon-box {
+      width: 38px; height: 38px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid #DBEAFE;
+      margin-bottom: 16px;
+    }
+    .icon-box.ok { background: var(--ok-soft); color: var(--ok); border-color: #A7F3D0; }
+    .icon-box.warn { background: var(--warn-soft); color: var(--warn); border-color: #FDE68A; }
+    .pillar-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+    .pillar-card p { font-size: 14px; color: var(--ink-2); }
+    .diff-line {
+      margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line);
+      font-family: var(--font-mono); font-size: 11.5px; color: var(--ok);
+    }
+
+    /* Interactive Architecture Inspector (Dark Section) */
+    .arch-layout { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 28px; align-items: start; }
+    .arch-stack { display: flex; flex-direction: column; gap: 10px; }
+    .arch-node {
+      text-align: left; width: 100%; padding: 16px 18px;
+      border-radius: var(--radius-md); background: var(--dark-surface);
+      border: 1px solid var(--dark-line); color: var(--dark-ink);
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      transition: all 180ms var(--ease-out);
+    }
+    .arch-node:hover { border-color: var(--dark-line-strong); background: var(--dark-surface-2); }
+    .arch-node.active {
+      border-color: var(--accent-dark);
+      background: linear-gradient(90deg, rgba(29, 78, 216, 0.16), var(--dark-surface-2));
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.25);
+    }
+    .arch-node-num { font-family: var(--font-mono); font-size: 11px; color: var(--dark-ink-3); }
+    .arch-node.active .arch-node-num { color: var(--accent-dark); }
+    .arch-node-title { font-family: var(--font-display); font-size: 15px; font-weight: 600; margin-top: 2px; }
+    .arch-node-sub { font-size: 12.5px; color: var(--dark-ink-3); margin-top: 2px; }
+    .arch-connector {
+      height: 14px; width: 1px; margin-left: 26px;
+      background: linear-gradient(180deg, var(--accent-dark), rgba(148,163,184,0.2));
+      position: relative;
+    }
+    .arch-detail {
+      background: var(--dark-surface); border: 1px solid var(--dark-line);
+      border-radius: var(--radius-lg); padding: 28px; position: sticky; top: 88px;
+    }
+    .arch-detail-tag {
+      display: inline-block; font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+      padding: 3px 9px; border-radius: 999px; margin-bottom: 12px;
+      background: rgba(96, 165, 250, 0.12); color: var(--accent-dark); border: 1px solid rgba(96,165,250,0.25);
+    }
+    .arch-detail h3 { font-size: 22px; font-weight: 700; margin-bottom: 10px; }
+    .arch-detail p { color: var(--dark-ink-2); font-size: 14.5px; margin-bottom: 20px; }
+    .arch-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+    .arch-meta {
+      background: var(--dark-bg); border: 1px solid var(--dark-line);
+      border-radius: var(--radius-sm); padding: 12px 14px;
+    }
+    .arch-meta-lbl { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; color: var(--dark-ink-3); letter-spacing: 0.05em; margin-bottom: 4px; }
+    .arch-meta-val { font-family: var(--font-mono); font-size: 12px; color: var(--dark-ink); }
+    .invariant-list { display: flex; flex-direction: column; gap: 8px; padding: 0; margin: 0; list-style: none; }
+    .invariant-list li {
+      display: flex; align-items: flex-start; gap: 9px; font-size: 13.5px; color: var(--dark-ink-2);
+    }
+    .invariant-list li svg { color: var(--ok-dark); flex-shrink: 0; margin-top: 3px; }
+
+    /* Bento Grid with pointer-tracking hairline spotlight */
+    .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+    .bento-card {
+      position: relative; background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--radius-lg);
+      padding: 26px; overflow: hidden; box-shadow: var(--shadow-sm);
+      --mx: 50%; --my: 50%;
+    }
+    .bento-card::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+      transition: opacity 260ms ease;
+      background: radial-gradient(360px circle at var(--mx) var(--my), rgba(29, 78, 216, 0.065), transparent 65%);
+    }
+    .bento-card:hover::before { opacity: 1; }
+    .bento-card:hover { border-color: var(--line-strong); }
+    .col-7 { grid-column: span 7; }
+    .col-5 { grid-column: span 5; }
+    .col-4 { grid-column: span 4; }
+    .col-6 { grid-column: span 6; }
+    .bento-card h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .bento-card p { font-size: 14px; color: var(--ink-2); max-width: 56ch; }
+    .bento-path {
+      display: inline-block; margin-top: 14px;
+      font-family: var(--font-mono); font-size: 11px; color: var(--ink-3);
+      background: var(--surface-subtle); padding: 3px 8px; border-radius: 5px;
+    }
+
+    /* Interactive Multi-Key Failover Simulator */
+    .sim-box {
+      margin-top: 18px; padding: 16px; border-radius: var(--radius-md);
+      background: var(--bg); border: 1px solid var(--line);
+    }
+    .sim-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .sim-lanes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .sim-lane {
+      padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface);
+      border: 1px solid var(--line); font-family: var(--font-mono); font-size: 11.5px;
+      transition: all 220ms var(--ease-out);
+    }
+    .sim-lane.active { border-color: var(--ok); background: var(--ok-soft); }
+    .sim-lane.tripped { border-color: #FCA5A5; background: var(--bad-soft); }
+    .sim-lane-name { font-weight: 600; color: var(--ink); }
+    .sim-lane-status { font-size: 10.5px; margin-top: 4px; color: var(--ink-3); }
+    .sim-lane.active .sim-lane-status { color: var(--ok); font-weight: 600; }
+    .sim-lane.tripped .sim-lane-status { color: var(--bad); font-weight: 600; }
+    .sim-log { margin-top: 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); }
+
+    /* Filterable Comparison Table */
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .filter-btn {
+      padding: 6px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+      transition: all 160ms var(--ease-out);
+    }
+    .filter-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+    .filter-btn.active { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+    .table-wrap {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--radius-lg); overflow-x: auto; box-shadow: var(--shadow-sm);
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    thead th {
+      text-align: left; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3);
+      padding: 13px 18px; background: var(--surface-subtle); border-bottom: 1px solid var(--line);
+    }
+    tbody td { padding: 14px 18px; font-size: 13.5px; border-bottom: 1px solid var(--surface-subtle); vertical-align: top; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: #FAFBFC; }
+    .td-dim { font-weight: 600; color: var(--ink); white-space: nowrap; }
+    .td-muted { color: var(--ink-3); }
+    .pill {
+      display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .pill-ahead { background: var(--ok-soft); color: var(--ok); border: 1px solid #A7F3D0; }
+    .pill-parity { background: var(--accent-soft); color: var(--accent); border: 1px solid #BFDBFE; }
+    .pill-roadmap { background: var(--warn-soft); color: var(--warn); border: 1px solid #FDE68A; }
+    .pill-high { background: var(--bad-soft); color: var(--bad); border: 1px solid #FECACA; }
+    .pill-med { background: var(--warn-soft); color: var(--warn); border: 1px solid #FDE68A; }
+
+    /* Downloads OS Switcher */
+    .os-tabs { display: inline-flex; padding: 4px; border-radius: var(--radius-md); background: var(--surface-subtle); border: 1px solid var(--line); margin-bottom: 22px; gap: 2px; flex-wrap: wrap; }
+    .os-tab {
+      border: none; background: transparent; padding: 8px 16px; border-radius: 7px;
+      font-size: 13.5px; font-weight: 600; color: var(--ink-2);
+      transition: all 160ms var(--ease-out);
+    }
+    .os-tab.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+    .dl-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .dl-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+      padding: 22px; display: flex; flex-direction: column; gap: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .dl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .dl-file { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--ink); word-break: break-all; }
+    .dl-size { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+    .dl-desc { font-size: 13.5px; color: var(--ink-2); }
+    .dl-hash {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 6px; background: var(--surface-subtle);
+      font-family: var(--font-mono); font-size: 11px; color: var(--ink-2);
+    }
+    .dl-hash code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .honest-note {
+      margin-top: 20px; padding: 14px 18px; border-radius: var(--radius-md);
+      background: var(--warn-soft); border: 1px solid #FDE68A; color: #78350F;
+      font-size: 13px; line-height: 1.55;
+    }
+
+    /* Final CTA Band */
+    .cta-band {
+      padding: 76px 0;
+      background:
+        radial-gradient(640px 260px at 85% 50%, rgba(29, 78, 216, 0.24), transparent 65%),
+        radial-gradient(520px 240px at 12% 50%, rgba(4, 120, 87, 0.16), transparent 65%),
+        var(--dark-bg);
+      color: var(--dark-ink); border-top: 1px solid var(--dark-line);
+    }
+    .cta-inner { display: flex; align-items: center; justify-content: space-between; gap: 32px; flex-wrap: wrap; }
+    .cta-inner h2 { font-size: clamp(26px, 3.2vw, 36px); font-weight: 700; margin-bottom: 10px; }
+    .cta-inner p { color: var(--dark-ink-2); max-width: 52ch; font-size: 15.5px; }
+
+    /* Footer */
+    footer { background: #070A0F; color: var(--dark-ink-3); border-top: 1px solid var(--dark-line); padding: 48px 0 32px; font-size: 13px; }
+    .foot-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 32px; margin-bottom: 36px; }
+    .foot-col h4 { color: var(--dark-ink); font-size: 13px; font-weight: 600; margin-bottom: 12px; letter-spacing: 0; }
+    .foot-col ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .foot-col a:hover { color: var(--dark-ink); }
+    .foot-bottom {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding-top: 22px; border-top: 1px solid var(--dark-line); font-size: 12px;
+    }
+
+    /* Scroll reveal animation */
+    .reveal { opacity: 0; transform: translateY(18px); transition: opacity 640ms var(--ease-out), transform 640ms var(--ease-out); }
+    .reveal.in { opacity: 1; transform: translateY(0); }
+    .d1 { transition-delay: 70ms; }
+    .d2 { transition-delay: 140ms; }
+    .d3 { transition-delay: 210ms; }
+
+    @media (max-width: 980px) {
+      .hero-grid, .arch-layout { grid-template-columns: 1fr; }
+      .arch-detail { position: static; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+      .metric { border-right: none; }
+      .pillars { grid-template-columns: 1fr; }
+      .col-7, .col-5, .col-4, .col-6 { grid-column: span 12; }
+      .dl-grid { grid-template-columns: 1fr; }
+      .foot-grid { grid-template-columns: 1fr 1fr; }
+      .nav-links, .nav-actions .btn-secondary { display: none; }
+      .mobile-toggle { display: inline-flex; }
+    }
+    @media (max-width: 600px) {
+      section { padding: 60px 0; }
+      .hero { padding: 40px 0 56px; }
+      .sim-lanes { grid-template-columns: 1fr; }
+      .arch-meta-grid { grid-template-columns: 1fr; }
+      .foot-grid { grid-template-columns: 1fr; }
+      .cmd-bar { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+      .reveal { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Sticky Enterprise Navigation -->
+  <div class="nav-wrap" id="navWrap">
+    <div class="container">
+      <nav class="topbar" aria-label="Primary navigation">
+        <a href="#top" class="brand">
+          <svg class="brand-mark" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <rect width="128" height="128" rx="28" fill="#0B1220"/>
+            <path d="M64 20L100 37v27c0 23-15 39-36 46C43 103 28 87 28 64V37L64 20z" stroke="#60A5FA" stroke-width="8" stroke-linejoin="round"/>
+            <circle cx="64" cy="59" r="13" fill="#34D399"/>
+            <path d="M47 81c4-7 10-11 17-11s13 4 17 11" stroke="#F1F5F9" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+          <span>OpenCowork</span>
+          <span class="brand-ver">v1.1.1</span>
+        </a>
+        <div class="nav-links">
+          <a href="#architecture">Architecture</a>
+          <a href="#capabilities">Capabilities</a>
+          <a href="#compare">Compare</a>
+          <a href="#audit">Audit</a>
+          <a href="#downloads">Downloads</a>
+        </div>
+        <div class="nav-actions">
+          <a class="btn btn-sm btn-secondary" href="https://github.com/Qenovra-ai/open-cowork" target="_blank" rel="noopener">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.2 1.77 1.2 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.42.36.79 1.06.79 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
+            GitHub
+          </a>
+          <a class="btn btn-sm btn-cobalt" href="#downloads">Download</a>
+          <button class="mobile-toggle" id="mobileToggle" aria-label="Toggle menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+    <div class="mobile-menu" id="mobileMenu">
+      <a href="#architecture">Architecture</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#compare">Compare</a>
+      <a href="#audit">Security Audit</a>
+      <a href="#downloads">Downloads</a>
+      <a href="https://github.com/Qenovra-ai/open-cowork" target="_blank" rel="noopener">GitHub Repository</a>
+    </div>
+  </div>
+
+  <!-- HERO -->
+  <header class="hero" id="top">
+    <div class="container">
+      <div class="hero-grid">
+        <div>
+          <div class="status-badge reveal in">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Apache-2.0 · Zero External Dependencies · v1.1.1</span>
+          </div>
+          <h1 class="reveal in d1">
+            Autonomous AI work, <span class="ink-accent">without trusting the sandbox.</span>
+          </h1>
+          <p class="hero-lead reveal in d2">
+            OpenCowork is the open-source, model-agnostic alternative to Claude Cowork—built for security teams that require zero-root-mount isolation, host-only credential injection, multi-key failover, and verifiable audit trails.
+          </p>
+          <div class="hero-cta reveal in d3">
+            <a href="#downloads" class="btn btn-lg btn-cobalt">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download v1.1.1
+            </a>
+            <a href="#architecture" class="btn btn-lg btn-secondary">
+              Explore Trust Boundaries
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+          </div>
+          <div class="cmd-bar reveal in d3">
+            <span class="prompt">$</span>
+            <code id="heroCmd">git clone https://github.com/Qenovra-ai/open-cowork.git && pnpm run serve</code>
+            <button class="copy-btn" data-copy="#heroCmd">Copy</button>
+          </div>
+        </div>
+
+        <!-- Interactive Control-Plane Console Preview -->
+        <div class="console-frame reveal in d2" aria-label="Interactive OpenCowork verification console">
+          <div class="console-top">
+            <div class="console-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="console-tabs" role="tablist">
+              <button class="console-tab active" role="tab" aria-selected="true" data-console="sandbox">sandbox verify</button>
+              <button class="console-tab" role="tab" aria-selected="false" data-console="proxy">egress proxy</button>
+              <button class="console-tab" role="tab" aria-selected="false" data-console="broker">rust broker</button>
+            </div>
+          </div>
+          <div class="console-body" id="consoleBody"></div>
+          <div class="console-foot">
+            <span id="consoleMeta">bubblewrap --unshare-all · zero host root mount</span>
+            <span style="color:#34D399">VERIFIED</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- VERIFIED METRICS STRIP -->
+  <div class="metrics-strip">
+    <div class="container">
+      <div class="metrics-grid">
+        <div class="metric reveal">
+          <div class="metric-val">0</div>
+          <div class="metric-lbl">External npm, Go, or Rust dependencies</div>
+        </div>
+        <div class="metric reveal d1">
+          <div class="metric-val">46 / 46</div>
+          <div class="metric-lbl">Passing tests (36 Node · 5 Go · 5 Rust)</div>
+        </div>
+        <div class="metric reveal d2">
+          <div class="metric-val">10 / 10</div>
+          <div class="metric-lbl">Audit findings remediated (OCW-038)</div>
+        </div>
+        <div class="metric reveal d3">
+          <div class="metric-val">40</div>
+          <div class="metric-lbl">Spec, ADR, scorecard &amp; audit docs</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ENTERPRISE PROBLEM -> SOLUTION -->
+  <section>
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Why Security Teams Build On OpenCowork</div>
+        <h2>Eliminate the three structural flaws of desktop AI agents.</h2>
+        <p>First-generation coworkers bolt prompts onto privileged host shells, mount entire home directories, and hand API keys straight to the model environment. OpenCowork separates authority at the OS boundary.</p>
+      </div>
+      <div class="pillars">
+        <article class="pillar-card reveal">
+          <div class="icon-box">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <h3>Zero-Root-Mount Isolation</h3>
+          <p>Only explicitly selected workspace folders enter the sandbox. Canonical path guards block <code class="mono">/etc</code>, <code class="mono">/private/etc</code>, <code class="mono">C:\Windows</code>, UNC shares, DOS device names, and <code class="mono">.ssh</code> / <code class="mono">.aws</code> credential trees across Linux, macOS, and Windows.</p>
+          <div class="diff-line">Blocks THREAT-01 · TEST-SR-01 / WIN-01</div>
+        </article>
+        <article class="pillar-card reveal d1">
+          <div class="icon-box ok">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3>Host-Only Credential Injection</h3>
+          <p>Raw API keys never enter sandbox memory, prompts, or logs. Configs reference <code class="mono">secret_ref://</code> URIs; the Go MITM proxy strips attacker-supplied auth headers and injects real keys strictly on outbound host requests.</p>
+          <div class="diff-line">Blocks THREAT-02 · TestPX01 / TEST-BRIDGE-01</div>
+        </article>
+        <article class="pillar-card reveal d2">
+          <div class="icon-box warn">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/></svg>
+          </div>
+          <h3>Zero Vendor Lock-In &amp; Spend Caps</h3>
+          <p>Route across Anthropic, OpenAI-compatible gateways, Gemini, or local Ollama models with priority failover, circuit breakers on <code class="mono">429</code>/<code class="mono">5xx</code>, virtual session keys, and enforced per-session USD limits.</p>
+          <div class="diff-line">Verified by TEST-KEY-01 · OCW-015 / OCW-016</div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE ARCHITECTURE TRUST-BOUNDARY INSPECTOR -->
+  <section class="dark" id="architecture">
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Defense-in-Depth Architecture</div>
+        <h2>Inspect every trust boundary from UI to kernel.</h2>
+        <p>Click any layer to inspect the exact source package, security invariants enforced at that boundary, and automated test coverage.</p>
+      </div>
+      <div class="arch-layout reveal">
+        <div class="arch-stack" role="tablist" aria-label="Architecture layers">
+          <button class="arch-node active" role="tab" aria-selected="true" data-layer="broker">
+            <div>
+              <div class="arch-node-num">LAYER 01 · ENTRY &amp; IPC</div>
+              <div class="arch-node-title">Web UI, CLI &amp; Rust Host Broker</div>
+              <div class="arch-node-sub">Declarative allowlist · Bearer auth · Host &amp; Origin checks</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <div class="arch-connector" aria-hidden="true"></div>
+          <button class="arch-node" role="tab" aria-selected="false" data-layer="host">
+            <div>
+              <div class="arch-node-num">LAYER 02 · TRUSTED HOST PLANE</div>
+              <div class="arch-node-title">Vault, Multi-Key Router &amp; Policy Engine</div>
+              <div class="arch-node-sub">AES-256-GCM · Circuit breakers · OTLP · 0600 SQLite WAL</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <div class="arch-connector" aria-hidden="true"></div>
+          <button class="arch-node" role="tab" aria-selected="false" data-layer="proxy">
+            <div>
+              <div class="arch-node-num">LAYER 03 · NETWORK BOUNDARY</div>
+              <div class="arch-node-title">Go 1.24 Capability Egress Proxy</div>
+              <div class="arch-node-sub">In-RAM ECDSA CA · SSRF CIDRs · Path traversal guard</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <div class="arch-connector" aria-hidden="true"></div>
+          <button class="arch-node" role="tab" aria-selected="false" data-layer="sandbox">
+            <div>
+              <div class="arch-node-num">LAYER 04 · UNTRUSTED EXECUTION</div>
+              <div class="arch-node-title">Tiered Sandboxes &amp; Ephemeral Chrome</div>
+              <div class="arch-node-sub">bubblewrap · WSL2 · DockerDriver · Firecracker / VZ / HCS</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+
+        <div class="arch-detail" id="archDetail" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTERPRISE CAPABILITIES BENTO -->
+  <section id="capabilities">
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Platform Capabilities</div>
+        <h2>Engineered for real office &amp; engineering workloads.</h2>
+        <p>Every subsystem ships as a focused, auditable package with zero external dependencies and deterministic failure modes.</p>
+      </div>
+      <div class="bento">
+        <!-- Interactive Multi-Key Failover Simulator (Span 7) -->
+        <div class="bento-card col-7 reveal">
+          <h3>Multi-Key Failover &amp; Circuit Breakers</h3>
+          <p>Avoid outages and single-provider rate limits. Configure pools with <code class="mono">priority-failover</code>, <code class="mono">round-robin</code>, <code class="mono">least-used</code>, or <code class="mono">weighted</code> strategies plus hard per-session USD caps.</p>
+          <div class="sim-box">
+            <div class="sim-controls">
+              <strong style="font-size:12.5px">Live Failover Simulation</strong>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-secondary" id="sim429Btn">Simulate 429 Rate Limit</button>
+                <button class="btn btn-sm btn-secondary" id="simResetBtn">Reset Pool</button>
+              </div>
+            </div>
+            <div class="sim-lanes">
+              <div class="sim-lane active" id="lane0">
+                <div class="sim-lane-name">anthropic_primary</div>
+                <div class="sim-lane-status">ACTIVE · HTTP 200</div>
+              </div>
+              <div class="sim-lane" id="lane1">
+                <div class="sim-lane-name">openrouter_backup</div>
+                <div class="sim-lane-status">STANDBY · CLOSED</div>
+              </div>
+              <div class="sim-lane" id="lane2">
+                <div class="sim-lane-name">ollama_local</div>
+                <div class="sim-lane-status">STANDBY · AIR-GAP</div>
+              </div>
+            </div>
+            <div class="sim-log" id="simLog">Routing traffic to <code class="mono">anthropic_primary</code> · Spend: $0.14 / $5.00 daily cap.</div>
+          </div>
+          <span class="bento-path">packages/llm-router/src/index.ts</span>
+        </div>
+
+        <!-- Ephemeral Chrome CDP (Span 5) -->
+        <div class="bento-card col-5 reveal d1">
+          <h3>Ephemeral Browser Engine</h3>
+          <p>Launches headless Chrome via Node 22 native <code class="mono">WebSocket</code> CDP with a fresh temp profile wiped on exit. Blocks banking/email/SSO cookie imports, validates DNS against metadata &amp; RFC1918 ranges (incl. hex IPv4-mapped IPv6), and pauses cleanly for CAPTCHA human handoff.</p>
+          <span class="bento-path">packages/browser-engine/src/index.ts</span>
+        </div>
+
+        <!-- Sandboxed Office/PDF (Span 4) -->
+        <div class="bento-card col-4 reveal">
+          <h3>Sandboxed Office &amp; PDF</h3>
+          <p>Generates real <code class="mono">.docx</code>, <code class="mono">.xlsx</code>, <code class="mono">.pptx</code>, and <code class="mono">.pdf</code> deliverables strictly inside <code class="mono">bubblewrap</code> with zero network access and runtime extension checks.</p>
+          <span class="bento-path">packages/agent-core/src/office.ts</span>
+        </div>
+
+        <!-- Supply-Chain Guard (Span 4) -->
+        <div class="bento-card col-4 reveal d1">
+          <h3>Plugin Scanner &amp; MCP Pinning</h3>
+          <p>Cowork-compatible <code class="mono">SKILL.md</code> static scanner (<code class="mono">SCAN-01..06</code>) plus canonical SHA-256 tool-schema hashing to detect post-approval MCP rug pulls.</p>
+          <span class="bento-path">packages/plugin-sdk · mcp-broker</span>
+        </div>
+
+        <!-- Cron & Webhooks (Span 4) -->
+        <div class="bento-card col-4 reveal d2">
+          <h3>Cron &amp; Signed Webhooks</h3>
+          <p>5-field UTC cron schedules and HMAC-SHA256 webhooks (<code class="mono">±300s</code> replay window, <code class="mono">1 MiB</code> body cap, <code class="mono">10k</code> FIFO dedup) constrained by an unattended ceiling.</p>
+          <span class="bento-path">packages/trigger-bus/src/index.ts</span>
+        </div>
+
+        <!-- Sub-agents & Memory (Span 6) -->
+        <div class="bento-card col-6 reveal">
+          <h3>DAG Sub-Agents &amp; Taint-Aware Memory</h3>
+          <p>Kahn topological DAG scheduler executes parallel sub-agent waves with attenuated budgets and <code class="mono">untrusted_data</code> return envelopes. Four-tier context compaction propagates taint labels and gates persistent memory behind <code class="mono">memory_propose</code> approval.</p>
+          <span class="bento-path">packages/agent-core/src/subagents.ts · memory.ts</span>
+        </div>
+
+        <!-- Audit & OTLP (Span 6) -->
+        <div class="bento-card col-6 reveal d1">
+          <h3>Private Audit Store &amp; Live OTLP</h3>
+          <p>Session transcripts persist in <code class="mono">0600</code> SQLite WAL (<code class="mono">secure_delete=ON</code>) with <code class="mono">VACUUM</code> cascade purging of child sub-agent logs, automatic secret scrubbing, and live OTLP HTTP/JSON telemetry export.</p>
+          <span class="bento-path">packages/audit-otlp/src/index.ts · otlp.ts</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FILTERABLE COMPARISON MATRIX -->
+  <section class="surface" id="compare">
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Brutally Honest Parity Matrix</div>
+        <h2>OpenCowork v1.1.1 vs. Claude Cowork.</h2>
+        <p>Every claim below maps directly to executable code and passing CI checks—including the areas where native packaging is still pending.</p>
+      </div>
+      <div class="filter-bar reveal" role="tablist" aria-label="Filter comparison">
+        <button class="filter-btn active" data-cmp-filter="all">All Dimensions (12)</button>
+        <button class="filter-btn" data-cmp-filter="ahead">Ahead (8)</button>
+        <button class="filter-btn" data-cmp-filter="parity">Parity (3)</button>
+        <button class="filter-btn" data-cmp-filter="roadmap">Packaging Pending (1)</button>
+      </div>
+      <div class="table-wrap reveal">
+        <table>
+          <thead>
+            <tr>
+              <th>Dimension</th>
+              <th>Claude Cowork (Dec 2026)</th>
+              <th>OpenCowork v1.1.1</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="cmpBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECURITY AUDIT LEDGER -->
+  <section id="audit">
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Security Audit Ledger · OCW-038</div>
+        <h2>Every finding disclosed, fixed, and regression-tested.</h2>
+        <p>Full static analysis (<code class="mono">go vet</code>, <code class="mono">cargo clippy -D warnings</code>) plus manual AppSec review across TypeScript, Go, Rust, and Web UI.</p>
+      </div>
+      <div class="filter-bar reveal">
+        <button class="filter-btn active" data-sec-filter="all">All Findings (10)</button>
+        <button class="filter-btn" data-sec-filter="HIGH">High (5)</button>
+        <button class="filter-btn" data-sec-filter="MEDIUM">Medium (5)</button>
+      </div>
+      <div class="table-wrap reveal">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Severity</th>
+              <th>Component</th>
+              <th>Remediation Summary</th>
+            </tr>
+          </thead>
+          <tbody id="secBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- DOWNLOADS MATRIX -->
+  <section class="surface" id="downloads">
+    <div class="container">
+      <div class="section-head reveal">
+        <div class="eyebrow">Distribution Releases · v1.1.1</div>
+        <h2>Deploy on Linux, Windows, or macOS.</h2>
+        <p>Every release ships with verified SHA-256 checksums, zero external runtime dependencies, and static Go capability proxy binaries.</p>
+      </div>
+      <div class="os-tabs reveal" role="tablist" aria-label="Select platform">
+        <button class="os-tab active" role="tab" aria-selected="true" data-os="linux">Linux</button>
+        <button class="os-tab" role="tab" aria-selected="false" data-os="windows">Windows</button>
+        <button class="os-tab" role="tab" aria-selected="false" data-os="macos">macOS</button>
+        <button class="os-tab" role="tab" aria-selected="false" data-os="binaries">Sidecar &amp; Proxies</button>
+      </div>
+      <div class="dl-grid reveal" id="dlGrid"></div>
+      <div class="honest-note reveal">
+        <strong>Packaging transparency:</strong> Portable Windows ZIP and macOS archives are currently <strong>unsigned</strong>. Native signed <code class="mono">.msi</code> / <code class="mono">.exe</code> / <code class="mono">.dmg</code> installers require Azure Artifact Signing or Apple Developer ID credentials configured on GitHub Actions. Windows Tier 2 sandboxing uses a dedicated private WSL2 distro (<code class="mono">opencowork-sandbox</code>) and fails closed rather than falling back to PowerShell.
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTERPRISE CTA BAND -->
+  <div class="cta-band">
+    <div class="container">
+      <div class="cta-inner reveal">
+        <div>
+          <h2>Audit every line before you run it.</h2>
+          <p>40 engineering documents, full threat traceability, reproducible red-team tests, and zero opaque dependencies under Apache-2.0.</p>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <a href="https://github.com/Qenovra-ai/open-cowork" target="_blank" rel="noopener" class="btn btn-lg btn-cobalt">View Source on GitHub</a>
+          <a href="https://github.com/Qenovra-ai/open-cowork/blob/main/docs/README.md" target="_blank" rel="noopener" class="btn btn-lg btn-ghost-dark">Read 40-Doc Spec</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer>
+    <div class="container">
+      <div class="foot-grid">
+        <div class="foot-col">
+          <div style="display:flex;align-items:center;gap:9px;color:#F1F5F9;font-family:var(--font-display);font-weight:700;font-size:15px;margin-bottom:10px">
+            <svg width="22" height="22" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+              <rect width="128" height="128" rx="28" fill="#161F2E"/>
+              <path d="M64 20L100 37v27c0 23-15 39-36 46C43 103 28 87 28 64V37L64 20z" stroke="#60A5FA" stroke-width="8" stroke-linejoin="round"/>
+              <circle cx="64" cy="59" r="13" fill="#34D399"/>
+            </svg>
+            OpenCowork
+          </div>
+          <p style="max-width:34ch;line-height:1.6">Open-source, model-agnostic, multi-key hardened AI coworker engineered for verifiable containment and enterprise ownership.</p>
+        </div>
+        <div class="foot-col">
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/docs/README.md" target="_blank" rel="noopener">Master Spec Index</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/docs/00-overview/PRODUCT-OVERVIEW.md" target="_blank" rel="noopener">Product Overview</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/docs/08-delivery-and-adrs/37-cowork-parity-scorecard.md" target="_blank" rel="noopener">Parity Scorecard</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h4>Security</h4>
+          <ul>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/docs/06-security-and-ops/38-security-audit-report.md" target="_blank" rel="noopener">Audit Report (OCW-038)</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/SECURITY.md" target="_blank" rel="noopener">Vulnerability Policy</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/actions" target="_blank" rel="noopener">CI &amp; Release Runs</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h4>Project</h4>
+          <ul>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/releases" target="_blank" rel="noopener">Releases (v1.1.1)</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a></li>
+            <li><a href="https://github.com/Qenovra-ai/open-cowork/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="foot-bottom">
+        <span>© 2026 OpenCowork Contributors · Released under Apache License 2.0</span>
+        <span class="mono">Qenovra-ai/open-cowork · v1.1.1</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const RELEASE_BASE = "https://github.com/Qenovra-ai/open-cowork/releases/download/v1.1.1/";
+
+      // 1. Scroll progress bar & header blur border
+      const progress = document.getElementById("scrollProgress");
+      const navWrap = document.getElementById("navWrap");
+      const onScroll = () => {
+        const doc = document.documentElement;
+        const max = doc.scrollHeight - doc.clientHeight;
+        progress.style.width = max > 0 ? `${Math.min(100, (window.scrollY / max) * 100)}%` : "0%";
+        navWrap.classList.toggle("scrolled", window.scrollY > 12);
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      // Mobile menu
+      const mToggle = document.getElementById("mobileToggle");
+      const mMenu = document.getElementById("mobileMenu");
+      mToggle.addEventListener("click", () => {
+        const open = mMenu.classList.toggle("open");
+        mToggle.setAttribute("aria-expanded", String(open));
+      });
+      mMenu.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => {
+        mMenu.classList.remove("open");
+        mToggle.setAttribute("aria-expanded", "false");
+      }));
+
+      // 2. Scroll reveal observer
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.classList.add("in");
+            io.unobserve(e.target);
+          }
+        }
+      }, { threshold: 0.08, rootMargin: "0px 0px -32px 0px" });
+      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+      // 3. Bento pointer-tracking radial spotlight
+      document.querySelectorAll(".bento-card").forEach((card) => {
+        card.addEventListener("pointermove", (ev) => {
+          const r = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${ev.clientX - r.left}px`);
+          card.style.setProperty("--my", `${ev.clientY - r.top}px`);
+        });
+      });
+
+      // 4. Copy helper
+      const copyText = async (text, btn) => {
+        try {
+          await navigator.clipboard.writeText(text);
+          const orig = btn.textContent;
+          btn.textContent = "Copied";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = orig; btn.classList.remove("copied"); }, 1400);
+        } catch {
+          btn.textContent = "Select";
+        }
+      };
+      document.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-copy]");
+        if (btn) {
+          const target = document.querySelector(btn.getAttribute("data-copy"));
+          if (target) copyText(target.textContent.trim(), btn);
+          return;
+        }
+        const hashBtn = ev.target.closest("[data-copy-text]");
+        if (hashBtn) copyText(hashBtn.getAttribute("data-copy-text"), hashBtn);
+      });
+
+      // 5. Hero Interactive Console
+      const CONSOLE_DATA = {
+        sandbox: {
+          meta: "bubblewrap --unshare-all · zero host root mount",
+          rows: [
+            ["TEST-SR-01  Zero host-root mount & $HOME isolation", "PASS", "log-v-ok"],
+            ["TEST-SR-02  realpath() traversal & symlink guard", "PASS", "log-v-ok"],
+            ["TEST-RPC-01 Case-insensitive override rejection", "PASS", "log-v-ok"],
+            ["TEST-RO-01  Read-only bind mount kernel check", "PASS", "log-v-ok"],
+            ["WIN-01      UNC / ADS / CON / C:\\Windows blocked", "PASS", "log-v-ok"],
+            ["WIN-02      WSL2 driver refuses PowerShell fallback", "PASS", "log-v-ok"],
+          ],
+        },
+        proxy: {
+          meta: "Go 1.24 · CGO_ENABLED=0 · in-RAM ECDSA P-256 CA",
+          rows: [
+            ["GET  api.anthropic.com/v1/messages", "AUTH INJECTED", "log-v-blue"],
+            ["HDR  sandbox Authorization / Cookie", "STRIPPED", "log-v-ok"],
+            ["GET  169.254.169.254/latest/meta-data/", "403 SSRF BLOCK", "log-v-block"],
+            ["GET  api.example.com/v1/%2e%2e/admin", "403 TRAVERSAL", "log-v-block"],
+            ["POST api.example.com/v1/upload (GET rule)", "403 EGRESS DENY", "log-v-block"],
+            ["CA   ephemeral cert cache bound", "MAX 256 ENTRIES", "log-v-ok"],
+          ],
+        },
+        broker: {
+          meta: "Rust #![forbid(unsafe_code)] · zero external crates",
+          rows: [
+            ["AUTH session_list [command,args]", "ALLOWED", "log-v-ok"],
+            ["AUTH exec_host_shell", "ERR_IPC_DENIED", "log-v-block"],
+            ["AUTH session_list [ISRESUME]", "ERR_RPC_FORBIDDEN", "log-v-block"],
+            ["PATH /private/etc/ssl (macOS symlink)", "ERR_MOUNT_FORBIDDEN", "log-v-block"],
+            ["URL  http://169.254.169.254:80", "ERR_URL_FORBIDDEN", "log-v-block"],
+            ["ACL  set_private_permissions()", "0600 / NTFS DACL", "log-v-blue"],
+          ],
+        },
+      };
+      const consoleBody = document.getElementById("consoleBody");
+      const consoleMeta = document.getElementById("consoleMeta");
+      const renderConsole = (key) => {
+        const d = CONSOLE_DATA[key];
+        consoleMeta.textContent = d.meta;
+        consoleBody.innerHTML = d.rows.map(([k, v, cls]) =>
+          `<div class="log-row"><span class="log-k">${k}</span><span class="${cls}">${v}</span></div>`
+        ).join("");
+      };
+      renderConsole("sandbox");
+      document.querySelectorAll(".console-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".console-tab").forEach((t) => {
+            t.classList.remove("active");
+            t.setAttribute("aria-selected", "false");
+          });
+          tab.classList.add("active");
+          tab.setAttribute("aria-selected", "true");
+          renderConsole(tab.getAttribute("data-console"));
+        });
+      });
+
+      // 6. Architecture Trust-Boundary Inspector
+      const LAYERS = {
+        broker: {
+          tag: "LAYER 01 · ENTRY & IPC",
+          title: "Web UI, CLI & Rust Host Broker",
+          desc: "Every human or desktop action passes through a declarative command allowlist and loopback-only HTTP/SSE server before touching privileged host code.",
+          pkg: "apps/desktop/src-tauri/src/{lib,main}.rs",
+          tests: "5 Rust tests · TEST-WEB-01 · SEC-01/06",
+          invariants: [
+            "Zero arbitrary shell IPC — only 12 allowlisted commands accepted by opencowork-broker.",
+            "Constant-time Bearer token auth plus Host (DNS rebinding) and Origin validation.",
+            "Strict CSP and HTML-entity escaping across every dynamic Control-Plane panel.",
+            "No external Rust crates (#![forbid(unsafe_code)]) or npm build dependencies.",
+          ],
+        },
+        host: {
+          tag: "LAYER 02 · TRUSTED HOST PLANE",
+          title: "Vault, Multi-Key Router & Policy Engine",
+          desc: "Holds credentials, executes model failover, scores prompt-injection risk, enforces deterministic tool precedence, and writes encrypted local audit state.",
+          pkg: "packages/{credential-vault,llm-router,agent-core,audit-otlp}",
+          tests: "TEST-KEY-01 · TEST-POL-01 · TEST-AUD-01",
+          invariants: [
+            "Atomic 0600 temp+rename AES-256-GCM vault with explicit scrypt (N=16384, r=8, p=1).",
+            "Circuit breakers on 429/5xx/401/402 with virtual session keys and hard USD spend caps.",
+            "Four-mode precedence policy engine plus approval-gated memory_propose writes.",
+            "0600 SQLite WAL store with secure_delete=ON and VACUUM cascade purge.",
+          ],
+        },
+        proxy: {
+          tag: "LAYER 03 · NETWORK BOUNDARY",
+          title: "Go 1.24 Capability Egress Proxy",
+          desc: "Mediates all outbound traffic over a 0600 Unix-domain socket relay so sandboxes never possess raw credentials or unrestricted network reachability.",
+          pkg: "packages/egress-proxy/internal/{proxy,vmmrpc}",
+          tests: "5 Go -race tests · TEST-BRIDGE-01",
+          invariants: [
+            "In-memory ECDSA P-256 CA (private key never touches disk), capped at 256 cached hosts.",
+            "Strips sandbox-supplied Authorization, X-Api-Key, and Cookie headers unconditionally.",
+            "Blocks metadata, RFC1918, loopback, and traversal sequences (.., %2e%2e, %2f, \\).",
+            "Bounded 16 MiB binary-safe response writer, 1 MiB MaxHeaderBytes, 60s TLS deadlines.",
+          ],
+        },
+        sandbox: {
+          tag: "LAYER 04 · UNTRUSTED EXECUTION",
+          title: "Tiered Sandboxes & Ephemeral Chrome",
+          desc: "All agent shell execution, Office/PDF generation, and web browsing happen inside disposable, zero-root-mount isolation boundaries.",
+          pkg: "packages/{sandbox-drivers,browser-engine}",
+          tests: "TEST-SR-01..03 · TEST-OFF-01 · WIN-01..02",
+          invariants: [
+            "Tier 1 Linux bubblewrap (--unshare-all) fails closed; zero host root or $HOME mounts.",
+            "Windows guard blocks UNC, device paths, ADS, DOS names, drive roots, and creds.",
+            "macOS canonical guard blocks /private/etc, /System, /Library, and /private/var root.",
+            "Ephemeral Chrome wipes temp profiles via process-group kill and retry cleanup.",
+          ],
+        },
+      };
+      const archDetail = document.getElementById("archDetail");
+      const checkSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>';
+      const renderLayer = (id) => {
+        const l = LAYERS[id];
+        archDetail.innerHTML = `
+          <span class="arch-detail-tag">${l.tag}</span>
+          <h3>${l.title}</h3>
+          <p>${l.desc}</p>
+          <div class="arch-meta-grid">
+            <div class="arch-meta"><div class="arch-meta-lbl">Primary Source</div><div class="arch-meta-val">${l.pkg}</div></div>
+            <div class="arch-meta"><div class="arch-meta-lbl">Verification</div><div class="arch-meta-val">${l.tests}</div></div>
+          </div>
+          <ul class="invariant-list">${l.invariants.map((x) => `<li>${checkSvg}<span>${x}</span></li>`).join("")}</ul>
+        `;
+      };
+      renderLayer("broker");
+      document.querySelectorAll(".arch-node").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".arch-node").forEach((b) => {
+            b.classList.remove("active");
+            b.setAttribute("aria-selected", "false");
+          });
+          btn.classList.add("active");
+          btn.setAttribute("aria-selected", "true");
+          renderLayer(btn.getAttribute("data-layer"));
+        });
+      });
+
+      // 7. Interactive Multi-Key Failover Simulator
+      let simStep = 0;
+      const lane0 = document.getElementById("lane0");
+      const lane1 = document.getElementById("lane1");
+      const lane2 = document.getElementById("lane2");
+      const simLog = document.getElementById("simLog");
+      const updateSim = () => {
+        [lane0, lane1, lane2].forEach((l) => { l.classList.remove("active", "tripped"); });
+        if (simStep === 0) {
+          lane0.classList.add("active");
+          lane0.querySelector(".sim-lane-status").textContent = "ACTIVE · HTTP 200";
+          lane1.querySelector(".sim-lane-status").textContent = "STANDBY · CLOSED";
+          lane2.querySelector(".sim-lane-status").textContent = "STANDBY · AIR-GAP";
+          simLog.innerHTML = 'Routing traffic to <code class="mono">anthropic_primary</code> · Spend: $0.14 / $5.00 daily cap.';
+        } else if (simStep === 1) {
+          lane0.classList.add("tripped");
+          lane1.classList.add("active");
+          lane0.querySelector(".sim-lane-status").textContent = "OPEN · HTTP 429 (60s)";
+          lane1.querySelector(".sim-lane-status").textContent = "ACTIVE · FAILOVER 200";
+          lane2.querySelector(".sim-lane-status").textContent = "STANDBY · AIR-GAP";
+          simLog.innerHTML = 'Breaker tripped on <code class="mono">anthropic_primary</code> → seamless failover to <code class="mono">openrouter_backup</code>.';
+        } else {
+          lane0.classList.add("tripped");
+          lane1.classList.add("tripped");
+          lane2.classList.add("active");
+          lane0.querySelector(".sim-lane-status").textContent = "OPEN · HTTP 429 (60s)";
+          lane1.querySelector(".sim-lane-status").textContent = "OPEN · HTTP 503 (60s)";
+          lane2.querySelector(".sim-lane-status").textContent = "ACTIVE · LOCAL 200";
+          simLog.innerHTML = 'Cloud providers unavailable → continuing offline on <code class="mono">ollama_local</code> ($0.00 cost).';
+        }
+      };
+      document.getElementById("sim429Btn").addEventListener("click", () => {
+        simStep = (simStep + 1) % 3;
+        updateSim();
+      });
+      document.getElementById("simResetBtn").addEventListener("click", () => {
+        simStep = 0;
+        updateSim();
+      });
+
+      // 8. Comparison Matrix
+      const CMP_ROWS = [
+        ["Filesystem Containment", "SharedRoot mounted /mnt/.virtiofs-root rw", "Zero-root-mount bubblewrap + Windows/macOS canonical guards", "ahead", "Ahead"],
+        ["Secrets & Egress", "In-VM MITM patch for Files API", "Host-only 0600 vault + Go proxy stripping auth & blocking SSRF", "ahead", "Ahead"],
+        ["Host ↔ Sandbox RPC", "Caller-trust checks (Armadin pattern)", "Case-insensitive override rejection across TS, Go & Rust", "ahead", "Ahead"],
+        ["Multi-Key & Models", "Anthropic only", "Multi-provider pools, 429/5xx breakers, virtual keys, USD caps", "ahead", "Ahead"],
+        ["Automation Triggers", "Prompt + scheduled tasks", "5-field UTC cron + HMAC-SHA256 webhooks + unattended ceiling", "ahead", "Ahead"],
+        ["Plugin & MCP Supply Chain", "First-party plugins", "Cowork-compatible SKILL.md scanner + SHA-256 rug-pull pinning", "ahead", "Ahead"],
+        ["Transcript Privacy", "World-readable child audit.jsonl reported", "0600 SQLite WAL + secure_delete=ON + VACUUM cascade purge", "ahead", "Ahead"],
+        ["Browser Isolation", "Side-panel / host Chrome cookies", "Ephemeral CDP Chrome wiped on exit + cookie denylist + SSRF guard", "ahead", "Ahead"],
+        ["Sub-Agents & Memory", "Sub-agents + shared memory", "Kahn DAG parallel waves, 4-tier compaction, approval-gated memory", "parity", "Parity"],
+        ["Policy & Observability", "3 modes + OTLP", "4-mode precedence engine + plain-English cards + live OTLP", "parity", "Parity"],
+        ["Deliverables & Diffs", "HTML + Docs / Slides", "Line diffs, CSP HTML artifacts, sandboxed DOCX/XLSX/PPTX/PDF", "parity", "Parity"],
+        ["Signed Native Installers", "Signed macOS / Win / Linux installers", "Linux .deb + portable Win/macOS bundles; signed MSI/DMG pending", "roadmap", "Pending"],
+      ];
+      const cmpBody = document.getElementById("cmpBody");
+      const renderCmp = (filter) => {
+        const list = filter === "all" ? CMP_ROWS : CMP_ROWS.filter((r) => r[3] === filter);
+        cmpBody.innerHTML = list.map(([dim, cw, ocw, cls, lbl]) => `
+          <tr>
+            <td class="td-dim">${dim}</td>
+            <td class="td-muted">${cw}</td>
+            <td>${ocw}</td>
+            <td><span class="pill pill-${cls}">${lbl}</span></td>
+          </tr>
+        `).join("");
+      };
+      renderCmp("all");
+      document.querySelectorAll("[data-cmp-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-cmp-filter]").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderCmp(btn.getAttribute("data-cmp-filter"));
+        });
+      });
+
+      // 9. Security Audit Ledger (OCW-038)
+      const SEC_ROWS = [
+        ["SEC-01", "HIGH", "apps/web/index.html", "HTML-escaped all dynamic innerHTML interpolations and replaced inline onclick with delegated listeners."],
+        ["SEC-02", "HIGH", "browser-engine · server.ts", "Added DNS-resolving SSRF guard blocking metadata, RFC1918, loopback & hex IPv4-mapped IPv6."],
+        ["SEC-03", "HIGH", "egress-proxy/proxy.go", "Hardened matchPath() rejecting .., %2e%2e, %2f, \\ and normalizing via path.Clean."],
+        ["SEC-04", "HIGH", "path-guard.ts · lib.rs", "Converted exact-match roots to subtree blocks + $HOME creds + macOS /private/etc + Windows NTFS rules."],
+        ["SEC-05", "HIGH", "agent-core/office.ts", "Removed raw Python format interpolation; added runtime allowlist and output extension checks."],
+        ["SEC-06", "MEDIUM", "apps/cli/src/server.ts", "Added Host header check (DNS rebinding), safe decodeURIComponent, and clean 400/403/413 mapping."],
+        ["SEC-07", "MEDIUM", "egress-proxy/proxy.go", "Capped CA cache (256), MaxHeaderBytes (1 MiB), 60s TLS deadlines, outReq.Host sync, 16 MiB writer."],
+        ["SEC-08", "MEDIUM", "vmmrpc · lib.rs · bwrap", "Normalized forbidden RPC override checks case-insensitively across Go, Rust, and TypeScript."],
+        ["SEC-09", "MEDIUM", "credential-vault", "Atomic 0600 temp+rename vault save, explicit scrypt (N=16384, r=8, p=1), sanitized errors."],
+        ["SEC-10", "MEDIUM", "trigger-bus", "Enforced 1 MiB webhook body cap and 10,000-entry FIFO idempotency deduplication cap."],
+      ];
+      const secBody = document.getElementById("secBody");
+      const renderSec = (filter) => {
+        const list = filter === "all" ? SEC_ROWS : SEC_ROWS.filter((r) => r[1] === filter);
+        secBody.innerHTML = list.map(([id, sev, comp, fix]) => `
+          <tr>
+            <td class="mono" style="font-weight:600;white-space:nowrap">${id}</td>
+            <td><span class="pill ${sev === "HIGH" ? "pill-high" : "pill-med"}">${sev}</span></td>
+            <td class="mono" style="font-size:12px;color:var(--ink-2)">${comp}</td>
+            <td>${fix}</td>
+          </tr>
+        `).join("");
+      };
+      renderSec("all");
+      document.querySelectorAll("[data-sec-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-sec-filter]").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderSec(btn.getAttribute("data-sec-filter"));
+        });
+      });
+
+      // 10. Downloads Matrix (Real SHA-256 checksums from v1.1.1 build)
+      const DOWNLOADS = {
+        linux: [
+          {
+            file: "opencowork_1.1.1_amd64.deb",
+            size: "2.6 MB",
+            desc: "Debian / Ubuntu desktop package installing /opt/opencowork, desktop launcher, SVG icon, Rust broker, Go proxy, and zero-flag sidecar.",
+            sha: "7a69ef77ee93505234d50479e6e9dd3c37537c9c1f95e0e49967ddc022cf7465",
+          },
+          {
+            file: "opencowork-desktop-1.1.1-linux-amd64.tar.gz",
+            size: "3.0 MB",
+            desc: "Portable Linux x86_64 desktop bundle with launcher scripts, Rust broker, Go egress proxy, and Node 22 sidecar.",
+            sha: "747ebe8fba64d04fc76afded43f5119ecce4fafd47d9a692567f8539f77b1f73",
+          },
+        ],
+        windows: [
+          {
+            file: "opencowork-desktop-1.1.1-windows-amd64.zip",
+            size: "2.9 MB",
+            desc: "Portable Windows x64 bundle with Start-OpenCowork.cmd/.ps1, static Go proxy .exe, zero-flag sidecar, and WSL2 setup notes.",
+            sha: "509454887b24d946fe78bd2ce10f84f3bf3de9503b3d4a9650fe384c13e1ed45",
+          },
+          {
+            file: "opencowork-egress-proxy-windows-arm64.exe",
+            size: "6.1 MB",
+            desc: "Standalone static Go 1.24 capability MITM proxy binary compiled for Windows on ARM (Surface / Snapdragon).",
+            sha: "23d83f9a5fdbce8c2337e18bd3fe37fdb1511e3ff29aa2a3a20fb424117c3a1f",
+          },
+        ],
+        macos: [
+          {
+            file: "opencowork-desktop-1.1.1-darwin-arm64.tar.gz",
+            size: "2.6 MB",
+            desc: "Portable macOS Apple Silicon bundle with Start-OpenCowork.command, Go capability proxy, and zero-flag sidecar.",
+            sha: "0268acfbd09988a995264f7c4ff7d42bde26bcc60556974f9659c56a34c1f087",
+          },
+          {
+            file: "opencowork-egress-proxy-darwin-arm64",
+            size: "6.2 MB",
+            desc: "Standalone static Go 1.24 capability MITM egress proxy binary for macOS arm64.",
+            sha: "680d3b0b472449ea6c7a8fa934a93a865eb37fd0c8b06f024c64b6385015922c",
+          },
+        ],
+        binaries: [
+          {
+            file: "opencowork-broker-linux-amd64",
+            size: "560 KB",
+            desc: "Compiled #![forbid(unsafe_code)] Rust host broker executable enforcing IPC allowlists & canonical mount guards.",
+            sha: "f0672902cd6577913b77a95c9e93b7be76d8fd0c8776f3050cd0259669149cea",
+          },
+          {
+            file: "opencowork-sidecar-1.1.1.tar.gz",
+            size: "54 KB",
+            desc: "Zero-flag Node 22 .mjs sidecar archive (no --experimental-strip-types required).",
+            sha: "a5f456c93d9330eae161b7a9a98615b8be90d2ffd224a6cbd08d8803aab3051f",
+          },
+          {
+            file: "opencowork-egress-proxy-linux-amd64",
+            size: "6.5 MB",
+            desc: "Static CGO_ENABLED=0 Go 1.24 capability proxy binary for Linux x86_64.",
+            sha: "01ad8a332492916124f776eb6b8bb640f7e6130a745271f84f93d34bd6be65d1",
+          },
+          {
+            file: "opencowork-egress-proxy-windows-amd64.exe",
+            size: "6.6 MB",
+            desc: "Static CGO_ENABLED=0 Go 1.24 capability proxy binary for Windows x64.",
+            sha: "53c3831d52656156c661336f7829f9429d05828358392ed463ce65bae7b3b584",
+          },
+        ],
+      };
+
+      const dlGrid = document.getElementById("dlGrid");
+      const renderDl = (os) => {
+        dlGrid.innerHTML = DOWNLOADS[os].map((item) => `
+          <div class="dl-card">
+            <div class="dl-head">
+              <div class="dl-file">${item.file}</div>
+              <div class="dl-size">${item.size}</div>
+            </div>
+            <div class="dl-desc">${item.desc}</div>
+            <div class="dl-hash">
+              <code title="${item.sha}">sha256:${item.sha.slice(0, 20)}…${item.sha.slice(-8)}</code>
+              <button class="copy-btn" style="background:#FFFFFF;border-color:#CBD3DE;color:#334155" data-copy-text="${item.sha}">Copy</button>
+            </div>
+            <a class="btn btn-sm btn-primary" href="${RELEASE_BASE}${item.file}" target="_blank" rel="noopener" style="align-self:flex-start">
+              Download from GitHub Releases
+            </a>
+          </div>
+        `).join("");
+      };
+      renderDl("linux");
+      document.querySelectorAll(".os-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".os-tab").forEach((t) => {
+            t.classList.remove("active");
+            t.setAttribute("aria-selected", "false");
+          });
+          tab.classList.add("active");
+          tab.setAttribute("aria-selected", "true");
+          renderDl(tab.getAttribute("data-os"));
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
