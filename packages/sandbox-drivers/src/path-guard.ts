@@ -29,6 +29,7 @@ export const BLOCKED_BINARY_EXTENSIONS = new Set([
  */
 const FORBIDDEN_SYSTEM_SUBTREES = [
   "/etc",
+  "/private/etc",
   "/root",
   "/proc",
   "/sys",
@@ -37,6 +38,8 @@ const FORBIDDEN_SYSTEM_SUBTREES = [
   "/usr",
   "/sbin",
   "/bin",
+  "/System",
+  "/Library",
 ];
 
 const FORBIDDEN_HOME_SUBDIRS = [
@@ -58,7 +61,7 @@ export function validateHostMountPath(rawPath: string): string {
   const canonical = realpathSync(resolve(rawPath));
   const home = realpathSync(homedir());
 
-  if (canonical === "/" || canonical === "/var") {
+  if (canonical === "/" || canonical === "/var" || canonical === "/private/var") {
     throw new Error(
       `ERR_MOUNT_FORBIDDEN: mounting system path "${canonical}" violates zero-root-mount invariant.`,
     );

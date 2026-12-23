@@ -39,7 +39,18 @@ pub const FORBIDDEN_RPC_FIELDS: &[&str] = &[
 ];
 
 const FORBIDDEN_SYSTEM_SUBTREES: &[&str] = &[
-    "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/sbin", "/bin",
+    "/etc",
+    "/private/etc",
+    "/root",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/boot",
+    "/usr",
+    "/sbin",
+    "/bin",
+    "/System",
+    "/Library",
 ];
 
 const FORBIDDEN_HOME_SUBDIRS: &[&str] = &[
@@ -130,7 +141,10 @@ pub fn validate_mount_path(raw: &Path, home_dir: &Path) -> Result<PathBuf, Broke
             "ERR_MOUNT_INVALID: mount target must be a directory".to_string(),
         ));
     }
-    if canonical == Path::new("/") || canonical == Path::new("/var") {
+    if canonical == Path::new("/")
+        || canonical == Path::new("/var")
+        || canonical == Path::new("/private/var")
+    {
         return Err(BrokerError::MountForbidden(format!(
             "ERR_MOUNT_FORBIDDEN: mounting system root \"{}\" is prohibited",
             canonical.display()

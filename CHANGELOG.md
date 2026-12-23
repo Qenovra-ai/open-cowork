@@ -2,6 +2,14 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `1.1.1` (2026-12-23)
+
+- **Desktop Distribution Packaging & Cross-OS CI Fixes:**
+  - Fixed real macOS symlink canonicalization gap in `apps/desktop/src-tauri/src/lib.rs` and `packages/sandbox-drivers/src/path-guard.ts` by blocking `/private/etc`, `/System`, `/Library`, and `/private/var` root (caught by GitHub Actions `macos-15` runner).
+  - Fixed Ubuntu 24.04 GitHub Actions `bubblewrap` AppArmor restriction (`kernel.apparmor_restrict_unprivileged_userns=0`) in `.github/workflows/ci.yml`.
+  - Added `assets/opencowork.svg` and zero-dependency desktop packager `scripts/package-desktop.mjs` (`pnpm run package:desktop`) producing Linux `.deb`, Linux/Windows/macOS portable desktop app bundles, static Go proxies (incl. `windows/arm64`), zero-flag Node 22 sidecar archives, Rust broker executables, and `SHA256SUMS.txt`.
+  - Upgraded `.github/workflows/release.yml` with `fail-fast: false`, `permissions: contents: write`, cross-OS broker embedding, and automated GitHub Release asset publishing via `softprops/action-gh-release@v2`.
+
 ## `1.1.0` (2026-12-23)
 
 - **Windows Desktop Foundation & Zero-Flag Sidecar Packaging:**
