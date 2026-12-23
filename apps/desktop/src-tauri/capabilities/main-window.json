@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window-capability",
+  "description": "Strict declarative IPC allowlist for the OpenCowork main window (OCW-029).",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-session-create",
+    "allow-session-list",
+    "allow-session-delete",
+    "allow-sandbox-verify",
+    "allow-plugin-scan",
+    "allow-mcp-pin",
+    "allow-mcp-verify",
+    "allow-pi-assess",
+    "allow-policy-evaluate",
+    "allow-artifact-package",
+    "allow-office-generate",
+    "allow-browser-snapshot"
+  ]
+}

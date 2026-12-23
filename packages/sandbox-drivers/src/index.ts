@@ -18,3 +18,11 @@ export type {
 
 export { startProxyBridge } from "./proxy-bridge.ts";
 export type { ProxyBridgeHandle } from "./proxy-bridge.ts";
+
+export { DockerDriver } from "./docker-driver.ts";
+export {
+  buildDarwinVZProfile,
+  buildFirecrackerConfig,
+  buildWindowsHCSProfile,
+} from "./microvm-config.ts";
+export type { MicroVMMountSpec } from "./microvm-config.ts";

@@ -9,3 +9,4 @@ packages/egress-proxy/bin/
 .env.*
 !.env.example
 dist/
+apps/desktop/src-tauri/target/

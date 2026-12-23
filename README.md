@@ -2,22 +2,21 @@
 
 Open-source (`Apache-2.0`), model-agnostic, multi-key hardened AI coworker inspired by Claude Cowork—designed to fix its documented 2026 containment, credential, and governance gaps.
 
-## What's Inside (`v0.4.0-alpha`)
+## What's Inside (`v1.0.0-rc.1`)
 
-- **`docs/`** — Complete **37-document engineering specification suite** (8,642 lines, [docs/README.md](docs/README.md)).
+- **`docs/`** — Complete **38-document engineering & parity suite** ([docs/README.md](docs/README.md), [37-cowork-parity-scorecard.md](docs/08-delivery-and-adrs/37-cowork-parity-scorecard.md)).
 - **`packages/credential-vault`** — Host-only vault with `secret_ref://` URIs, `AES-256-GCM` `0600` encrypted storage, and `SecretScrubber`.
-- **`packages/egress-proxy`** — Zero-dependency Go 1.24 capability egress proxy: ephemeral in-memory ECDSA CA, selective TLS MITM, `(session, host, port, path, method)` rules, mandatory stripping of sandbox-supplied auth headers, outbound credential injection, and post-DNS SSRF blocking.
-- **`packages/sandbox-drivers`** — Tier 1 `bubblewrap` driver (`--unshare-all`, `--clearenv`, workspace-only bind mounts, fail-closed), live `0600` Unix socket `ProxyBridge` relay (`bwrap` ↔ Go proxy), `realpath()` symlink escape blocking, `ro`/`rw`/`rw-no-delete`, and `assertAuthorizedSpawnRPC`.
-- **`packages/llm-router`** — Multi-key, multi-provider router (`round-robin`, `least-used`, `weighted`, `priority-failover`), `429`/`5xx`/`401`/`402` circuit breakers with exponential cooldowns, virtual session keys (`ocw_vk_*`), USD/step caps, and `anthropic` + `openai-compatible` adapters.
-- **`packages/audit-otlp`** — Node 22 `node:sqlite` (`0600`, WAL, `secure_delete=ON`) store with secret scrubbing and atomic cascade purge of parent + child transcripts.
-- **`packages/agent-core`** — Host-loop OODA engine, nonce-escaped `untrusted_data` envelopes, progressive `SKILL.md` discovery, and 9 safe tools (`read_file`, `write_file`, `edit_file`, `delete_file`, `glob`, `grep`, `exec_bash`, `web_fetch`, `memory_propose`).
-- **`packages/plugin-sdk`** — Cowork-compatible `.claude-plugin/plugin.json` validator and static `SKILL.md` security scanner (`SCAN-01`..`SCAN-06`).
-- **`packages/mcp-broker`** — Canonical JSON SHA-256 tool-schema hash pinning, automatic rug-pull quarantine (`TEST-MCP-01`), and `bwrap`-wrapped local MCP command launcher.
-- **`packages/trigger-bus`** — 5-field UTC cron parser/matcher, HMAC-SHA256 webhook verification with `±300s` replay protection & idempotency deduplication, and unattended permission ceilings.
-- **`plugins/weekly-brief`** — Clean Cowork-compatible sample plugin (`.claude-plugin/plugin.json`, `.mcp.json`, `tools.json`, `commands/brief.md`, `skills/weekly-brief/SKILL.md`).
-- **`apps/cli` & `apps/web`** — `opencowork` CLI (`doctor`, `init`, `sandbox verify`, `keys status`, `plugin scan`, `mcp hash`, `serve`, `run` with `--policy` live Go proxy auto-launch, `session`) + hardened loopback-only Control-Plane Web UI (`Bearer` auth, `Origin` check, strict `CSP`, `X-Frame-Options: DENY`).
-- **`.github/workflows/ci.yml` & `LICENSE`** — GitHub Actions CI pipeline (`ubuntu-24.04`) and `Apache-2.0` license.
-- **`tests/redteam`** — **16/16** automated red-team, plugin & E2E tests (`TEST-SR-01..03`, `TEST-RPC-01`, `TEST-KEY-01`, `TEST-AUD-01`, `TEST-MEM-01`, `TEST-MCP-01`, `TEST-SCAN-01`, `TEST-BRIDGE-01`, `TEST-CRON-01`, `TEST-TRIG-01`, `TEST-WEB-01`, `TEST-PLUG-01`, `TEST-INIT-01`, `TEST-CLI-01`, `AgentRuntime` E2E) + Go `-race` tests (`TestPX01`, `TestPX02`).
+- **`packages/egress-proxy`** — Zero-dependency Go 1.24 capability egress proxy + framed `internal/vmmrpc` (`[4-byte len][JSON]` over `vsock`/`0600` UDS with server-side param authz).
+- **`packages/sandbox-drivers`** — Tier 1 `bubblewrap` + `0600` UDS `ProxyBridge`, hardened Tier 1.5 `DockerDriver`, Tier 2 Firecracker / Apple `VZVirtualMachine` / Windows HCS config builders (`scripts/build-microvm-rootfs.sh`).
+- **`packages/llm-router`** — Multi-key, multi-provider router (`round-robin`, `least-used`, `weighted`, `priority-failover`), `429`/`5xx`/`401`/`402` circuit breakers, virtual session keys (`ocw_vk_*`), USD/step caps, and `anthropic` + `openai-compatible` adapters.
+- **`packages/audit-otlp`** — Node 22 `node:sqlite` (`0600`, WAL, `secure_delete=ON`) store with cascade purge + live OTLP HTTP/JSON exporter (`otlp.ts`).
+- **`packages/agent-core`** — OODA engine, parallel sub-agent DAG orchestrator, 4-tier context compaction with taint contagion, PI risk classifier + `CanaryGuard`, 4-mode precedence policy engine, unified diffs + `connect-src 'none'` HTML artifacts, and sandboxed ECMA-376 `.docx`/`.xlsx`/`.pptx`/`.pdf` generation (`office.ts` + `office_gen.py`).
+- **`packages/browser-engine`** — Zero-dependency ephemeral Chrome/Chromium CDP client (Node 22 `WebSocket`), banking/email/SSO cookie denylist, CAPTCHA human-handoff detector, and automatic profile wipe.
+- **`packages/plugin-sdk` & `packages/mcp-broker` & `packages/trigger-bus`** — Cowork-compatible plugin validator + `SCAN-01..06`, SHA-256 MCP rug-pull pinning, 5-field cron + HMAC-SHA256 webhooks with replay protection.
+- **`apps/desktop/src-tauri`** — `#![forbid(unsafe_code)]` Rust host broker crate (`cargo test` passing) + Tauri v2 `tauri.conf.json` & declarative capability allowlist.
+- **`apps/cli` & `apps/web`** — `opencowork` CLI (`doctor`, `init`, `sandbox verify`, `keys status`, `plugin scan`, `mcp hash`, `serve`, `run --policy`, `session`) + hardened local Control-Plane Web UI.
+- **`plugins/weekly-brief` & `.github/workflows/ci.yml` & `LICENSE`** — Sample plugin, multi-language CI workflow (`Go` + `Rust` + `Node`), and `Apache-2.0` license.
+- **`tests/redteam`** — **31 automated tests passing across 3 languages** (`25` Node + `3` Go `-race` + `3` Rust `cargo test`).
 
 ## Quickstart
 

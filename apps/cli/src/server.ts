@@ -330,9 +330,9 @@ export async function startControlPlaneServer(
 
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "0.7.0-alpha",
+          version: "1.0.0-rc.1",
           comparedAgainst: "Claude Cowork (Dec 2026)",
-          summary: { ahead: 7, parity: 4, trailing: 3 },
+          summary: { ahead: 8, parity: 5, trailing: 1 },
           status: "verified",
         });
         return;

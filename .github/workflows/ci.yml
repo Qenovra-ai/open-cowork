@@ -42,8 +42,11 @@ jobs:
       - name: Build Go capability egress proxy
         run: pnpm run build:proxy
 
-      - name: Run Go proxy tests with race detector
+      - name: Run Go proxy & vmmrpc tests with race detector
         run: pnpm run test:proxy
+
+      - name: Run Rust host broker security tests
+        run: pnpm run test:rust
 
       - name: Run Node 22 red-team & integration suite
         run: pnpm run test:redteam
