@@ -421,17 +421,31 @@ mod tests {
         let ssh_dir = home.join(".ssh");
         fs::create_dir_all(&ssh_dir).expect("mkdir ssh");
 
-        assert!(matches!(
-            validate_mount_path(Path::new("/"), &home),
-            Err(BrokerError::MountForbidden(_))
-        ));
-        assert!(matches!(
-            validate_mount_path(Path::new("/etc"), &home),
-            Err(BrokerError::MountForbidden(_))
-        ));
-        if Path::new("/etc/ssl").is_dir() {
+        #[cfg(unix)]
+        {
             assert!(matches!(
-                validate_mount_path(Path::new("/etc/ssl"), &home),
+                validate_mount_path(Path::new("/"), &home),
+                Err(BrokerError::MountForbidden(_))
+            ));
+            assert!(matches!(
+                validate_mount_path(Path::new("/etc"), &home),
+                Err(BrokerError::MountForbidden(_))
+            ));
+            if Path::new("/etc/ssl").is_dir() {
+                assert!(matches!(
+                    validate_mount_path(Path::new("/etc/ssl"), &home),
+                    Err(BrokerError::MountForbidden(_))
+                ));
+            }
+        }
+        #[cfg(windows)]
+        {
+            assert!(matches!(
+                validate_mount_path(Path::new("C:\\"), &home),
+                Err(BrokerError::MountForbidden(_))
+            ));
+            assert!(matches!(
+                validate_mount_path(Path::new("C:\\Windows\\System32"), &home),
                 Err(BrokerError::MountForbidden(_))
             ));
         }
