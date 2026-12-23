@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer, isIP, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -109,16 +110,120 @@ export interface SnapshotOptions {
   readonly timeoutMs?: number;
   readonly maxTextChars?: number;
   readonly chromeBin?: string;
+  readonly allowLoopbackUnsafe?: boolean;
+}
+
+function isBlockedIPv4(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true; // Link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // Multicast / reserved
+  return false;
+}
+
+function isBlockedIp(rawIp: string, allowLoopbackUnsafe = false): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  // Unmap decimal IPv4-mapped IPv6 (::ffff:169.254.169.254)
+  const v4MappedDec = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4MappedDec && v4MappedDec[1]) {
+    if (allowLoopbackUnsafe && v4MappedDec[1].startsWith("127.")) return false;
+    return isBlockedIPv4(v4MappedDec[1]);
+  }
+  // Unmap hex-normalized IPv4-mapped IPv6 (WHATWG URL produces ::ffff:a9fe:a9fe)
+  const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+  if (v4MappedHex && v4MappedHex[1] && v4MappedHex[2]) {
+    const hi = parseInt(v4MappedHex[1], 16);
+    const lo = parseInt(v4MappedHex[2], 16);
+    const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    if (allowLoopbackUnsafe && dotted.startsWith("127.")) return false;
+    return isBlockedIPv4(dotted);
+  }
+  if (ip === "::1") return !allowLoopbackUnsafe;
+  if (
+    ip === "::" ||
+    ip.startsWith("fc") ||
+    ip.startsWith("fd") ||
+    ip.startsWith("fe80:") ||
+    ip.startsWith("fe9") ||
+    ip.startsWith("fea") ||
+    ip.startsWith("feb")
+  ) {
+    return true;
+  }
+  if (isIP(ip) === 4) {
+    if (allowLoopbackUnsafe && ip.startsWith("127.")) return false;
+    return isBlockedIPv4(ip);
+  }
+  return false;
+}
+
+/**
+ * Blocks SSRF targets (cloud metadata 169.254.169.254, RFC1918 private networks,
+ * link-local, loopback by default) before launching headless Chrome (SEC-02).
+ */
+export async function validateBrowserTargetUrl(
+  targetUrl: string,
+  options: { allowLoopbackUnsafe?: boolean } = {},
+): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error(`ERR_BROWSER_URL_INVALID: malformed URL "${targetUrl}".`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`ERR_BROWSER_PROTOCOL: unsupported scheme "${parsed.protocol}"`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("ERR_BROWSER_URL_INVALID: embedded credentials in URL are forbidden.");
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!hostname) {
+    throw new Error("ERR_BROWSER_URL_INVALID: missing hostname.");
+  }
+  if (hostname === "metadata.google.internal") {
+    throw new Error("ERR_BROWSER_SSRF_BLOCKED: cloud metadata host is forbidden.");
+  }
+  if (hostname === "localhost" || hostname.endsWith(".localhost")) {
+    if (!options.allowLoopbackUnsafe) {
+      throw new Error(`ERR_BROWSER_SSRF_BLOCKED: loopback host "${hostname}" is forbidden.`);
+    }
+    return parsed;
+  }
+  if (isIP(hostname)) {
+    if (isBlockedIp(hostname, options.allowLoopbackUnsafe)) {
+      throw new Error(`ERR_BROWSER_SSRF_BLOCKED: target IP "${hostname}" falls in a blocked range.`);
+    }
+    return parsed;
+  }
+  const records = await dnsLookup(hostname, { all: true, verbatim: true });
+  if (records.length === 0) {
+    throw new Error(`ERR_BROWSER_SSRF_BLOCKED: DNS lookup returned no addresses for "${hostname}".`);
+  }
+  for (const rec of records) {
+    if (isBlockedIp(rec.address, options.allowLoopbackUnsafe)) {
+      throw new Error(
+        `ERR_BROWSER_SSRF_BLOCKED: "${hostname}" resolved to blocked address "${rec.address}".`,
+      );
+    }
+  }
+  return parsed;
 }
 
 export async function snapshotUrlEphemeral(
   targetUrl: string,
   opts: SnapshotOptions = {},
 ): Promise<BrowserSnapshot> {
-  const parsed = new URL(targetUrl);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`ERR_BROWSER_PROTOCOL: unsupported scheme "${parsed.protocol}"`);
-  }
+  const parsed = await validateBrowserTargetUrl(targetUrl, {
+    allowLoopbackUnsafe: Boolean(opts.allowLoopbackUnsafe),
+  });
   const chromeBin = opts.chromeBin ?? findChromeBinary();
   if (!chromeBin) {
     throw new Error("ERR_BROWSER_MISSING: no Chromium/Chrome binary found on PATH.");
@@ -148,6 +253,7 @@ export async function snapshotUrlEphemeral(
 
   const proc: ChildProcess = spawn(chromeBin, args, {
     stdio: ["ignore", "ignore", "pipe"],
+    detached: process.platform !== "win32",
   });
 
   let ws: WebSocket | undefined;
@@ -246,22 +352,8 @@ export async function snapshotUrlEphemeral(
 
     ws.close();
     ws = undefined;
-    proc.kill("SIGTERM");
-    await new Promise<void>((r) => {
-      const t = setTimeout(() => {
-        proc.kill("SIGKILL");
-        r();
-      }, 2000);
-      proc.once("exit", () => {
-        clearTimeout(t);
-        r();
-      });
-    });
-
-    if (existsSync(profileDir)) {
-      rmSync(profileDir, { recursive: true, force: true });
-    }
-    profileWiped = !existsSync(profileDir);
+    await terminateProcessTree(proc);
+    profileWiped = await wipeProfileDir(profileDir);
 
     return {
       url: parsed.toString(),
@@ -275,10 +367,59 @@ export async function snapshotUrlEphemeral(
     };
   } catch (err) {
     if (ws) ws.close();
-    proc.kill("SIGKILL");
-    if (existsSync(profileDir)) {
-      rmSync(profileDir, { recursive: true, force: true });
+    await terminateProcessTree(proc);
+    try {
+      await wipeProfileDir(profileDir);
+    } catch {
+      // Do not mask primary snapshot error during cleanup.
     }
     throw err;
   }
+}
+
+async function terminateProcessTree(proc: ChildProcess): Promise<void> {
+  const signalGroup = (sig: NodeJS.Signals) => {
+    try {
+      if (process.platform !== "win32" && proc.pid) {
+        process.kill(-proc.pid, sig);
+      } else {
+        proc.kill(sig);
+      }
+    } catch {
+      // Already exited
+    }
+  };
+  if (proc.exitCode !== null || proc.killed) {
+    signalGroup("SIGKILL");
+    return;
+  }
+  signalGroup("SIGTERM");
+  await new Promise<void>((r) => {
+    const t = setTimeout(() => {
+      signalGroup("SIGKILL");
+      r();
+    }, 2000);
+    proc.once("exit", () => {
+      clearTimeout(t);
+      signalGroup("SIGKILL");
+      r();
+    });
+  });
+}
+
+async function wipeProfileDir(dir: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (!existsSync(dir)) return true;
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      if (!existsSync(dir)) return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOTEMPTY" && code !== "EBUSY" && code !== "EPERM") {
+        throw err;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !existsSync(dir);
 }

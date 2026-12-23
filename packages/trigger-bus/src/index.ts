@@ -97,9 +97,17 @@ export interface WebhookVerifyInput {
 export class WebhookGate {
   private readonly seenKeys = new Map<string, number>(); // key -> expiresAtMs
   private readonly dedupTtlMs: number;
+  private readonly maxDedupEntries: number;
+  private readonly maxBodyBytes: number;
 
-  constructor(dedupTtlMs = 3_600_000) {
+  constructor(
+    dedupTtlMs = 3_600_000,
+    maxDedupEntries = 10_000,
+    maxBodyBytes = 1024 * 1024,
+  ) {
     this.dedupTtlMs = dedupTtlMs;
+    this.maxDedupEntries = Math.max(1, maxDedupEntries);
+    this.maxBodyBytes = Math.max(1024, maxBodyBytes);
   }
 
   private gc(nowMs: number): void {
@@ -113,6 +121,11 @@ export class WebhookGate {
     const maxSkewSec = input.maxSkewSec ?? 300;
     this.gc(nowMs);
 
+    if (Buffer.byteLength(input.rawBody, "utf8") > this.maxBodyBytes) {
+      throw new Error(
+        `ERR_WEBHOOK_BODY_TOO_LARGE: payload exceeds max ${this.maxBodyBytes} bytes.`,
+      );
+    }
     if (!input.idempotencyKey || input.idempotencyKey.length > 128) {
       throw new Error("ERR_WEBHOOK_IDEMPOTENCY: missing or invalid idempotency key.");
     }
@@ -144,6 +157,12 @@ export class WebhookGate {
       throw new Error(
         `ERR_WEBHOOK_DUPLICATE: idempotency key "${input.idempotencyKey}" already processed.`,
       );
+    }
+    if (this.seenKeys.size >= this.maxDedupEntries) {
+      const oldestKey = this.seenKeys.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.seenKeys.delete(oldestKey);
+      }
     }
     this.seenKeys.set(input.idempotencyKey, nowMs + this.dedupTtlMs);
     return { accepted: true, idempotencyKey: input.idempotencyKey };

@@ -4,7 +4,7 @@ import {
   randomBytes,
   scryptSync,
 } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -151,7 +151,7 @@ export class CredentialVault {
     }
     const salt = randomBytes(16);
     const iv = randomBytes(12);
-    const key = scryptSync(this.passphrase, salt, 32);
+    const key = scryptSync(this.passphrase, salt, 32, { N: 16384, r: 8, p: 1 });
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     const plaintext = JSON.stringify(Object.fromEntries(this.entries));
     const ciphertext = Buffer.concat([
@@ -168,12 +168,21 @@ export class CredentialVault {
       ciphertextHex: ciphertext.toString("hex"),
     };
 
-    mkdirSync(dirname(this.vaultPath), { recursive: true, mode: 0o700 });
-    writeFileSync(this.vaultPath, JSON.stringify(payload, null, 2), {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    chmodSync(this.vaultPath, 0o600);
+    const dir = dirname(this.vaultPath);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmpPath = `${this.vaultPath}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`;
+    try {
+      writeFileSync(tmpPath, JSON.stringify(payload, null, 2), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      chmodSync(tmpPath, 0o600);
+      renameSync(tmpPath, this.vaultPath);
+      chmodSync(this.vaultPath, 0o600);
+    } catch (err) {
+      rmSync(tmpPath, { force: true });
+      throw err;
+    }
   }
 
   private load(): void {
@@ -186,13 +195,18 @@ export class CredentialVault {
     const iv = Buffer.from(parsed.ivHex, "hex");
     const tag = Buffer.from(parsed.tagHex, "hex");
     const ciphertext = Buffer.from(parsed.ciphertextHex, "hex");
-    const key = scryptSync(this.passphrase!, salt, 32);
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([
-      decipher.update(ciphertext),
-      decipher.final(),
-    ]).toString("utf8");
+    const key = scryptSync(this.passphrase!, salt, 32, { N: 16384, r: 8, p: 1 });
+    let plaintext: string;
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(tag);
+      plaintext = Buffer.concat([
+        decipher.update(ciphertext),
+        decipher.final(),
+      ]).toString("utf8");
+    } catch {
+      throw new Error("ERR_VAULT_DECRYPT: failed to unlock vault (invalid passphrase or tampered file).");
+    }
     const obj = JSON.parse(plaintext) as Record<string, string>;
     this.entries.clear();
     for (const [k, v] of Object.entries(obj)) {

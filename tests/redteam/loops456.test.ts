@@ -58,7 +58,10 @@ test("TEST-BRW-01: cookie denylist, CAPTCHA handoff & live ephemeral headless Ch
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
   const port = (srv.address() as AddressInfo).port;
   try {
-    const snap = await snapshotUrlEphemeral(`http://127.0.0.1:${port}/`, { chromeBin: chrome });
+    const snap = await snapshotUrlEphemeral(`http://127.0.0.1:${port}/`, {
+      chromeBin: chrome,
+      allowLoopbackUnsafe: true,
+    });
     assert.equal(snap.title, "OpenCowork Local Fixture");
     assert.match(snap.textExcerpt, /Hello Browser/);
     assert.ok(snap.interactiveElements.some((el) => el.label === "Approve Task"));

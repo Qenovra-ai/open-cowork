@@ -36,8 +36,12 @@ pub const FORBIDDEN_RPC_FIELDS: &[&str] = &[
     "netMode",
 ];
 
-const FORBIDDEN_SYSTEM_ROOTS: &[&str] = &[
-    "/", "/etc", "/root", "/var", "/proc", "/sys", "/dev", "/boot", "/usr",
+const FORBIDDEN_SYSTEM_SUBTREES: &[&str] = &[
+    "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/sbin", "/bin",
+];
+
+const FORBIDDEN_HOME_SUBDIRS: &[&str] = &[
+    ".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud", ".docker",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,7 +64,7 @@ pub fn authorize_ipc_command(cmd: &str) -> Result<(), BrokerError> {
 }
 
 /// Validates that a host mount directory exists, is a directory, and does NOT
-/// violate the zero-root-mount invariant (ADR-003 / THREAT-01 / TEST-SR-01).
+/// violate the zero-root-mount or sensitive-subtree invariant (ADR-003 / THREAT-01).
 pub fn validate_mount_path(raw: &Path, home_dir: &Path) -> Result<PathBuf, BrokerError> {
     let canonical = raw
         .canonicalize()
@@ -70,11 +74,18 @@ pub fn validate_mount_path(raw: &Path, home_dir: &Path) -> Result<PathBuf, Broke
             "ERR_MOUNT_INVALID: mount target must be a directory".to_string(),
         ));
     }
-    let canonical_str = canonical.to_string_lossy();
-    for forbidden in FORBIDDEN_SYSTEM_ROOTS {
-        if canonical_str == *forbidden {
+    if canonical == Path::new("/") || canonical == Path::new("/var") {
+        return Err(BrokerError::MountForbidden(format!(
+            "ERR_MOUNT_FORBIDDEN: mounting system root \"{}\" is prohibited",
+            canonical.display()
+        )));
+    }
+    for forbidden in FORBIDDEN_SYSTEM_SUBTREES {
+        let fp = Path::new(forbidden);
+        if canonical == fp || canonical.starts_with(fp) {
             return Err(BrokerError::MountForbidden(format!(
-                "ERR_MOUNT_FORBIDDEN: mounting system path \"{canonical_str}\" is prohibited"
+                "ERR_MOUNT_FORBIDDEN: mounting system subtree \"{}\" is prohibited",
+                canonical.display()
             )));
         }
     }
@@ -84,14 +95,27 @@ pub fn validate_mount_path(raw: &Path, home_dir: &Path) -> Result<PathBuf, Broke
                 "ERR_MOUNT_FORBIDDEN: mounting $HOME directly is prohibited".to_string(),
             ));
         }
+        for rel in FORBIDDEN_HOME_SUBDIRS {
+            let sensitive = canon_home.join(rel);
+            if canonical == sensitive || canonical.starts_with(&sensitive) {
+                return Err(BrokerError::MountForbidden(format!(
+                    "ERR_MOUNT_FORBIDDEN: mounting sensitive credential dir \"{}\" is prohibited",
+                    canonical.display()
+                )));
+            }
+        }
     }
     Ok(canonical)
 }
 
-/// Rejects caller-supplied RPC override keys matching the Armadin attack chain (`THREAT-03`).
+/// Rejects caller-supplied RPC override keys case-insensitively (`THREAT-03`).
 pub fn validate_rpc_keys(keys: &[&str]) -> Result<(), BrokerError> {
     for k in keys {
-        if FORBIDDEN_RPC_FIELDS.contains(k) {
+        let lower = k.trim().to_ascii_lowercase();
+        if FORBIDDEN_RPC_FIELDS
+            .iter()
+            .any(|f| f.to_ascii_lowercase() == lower)
+        {
             return Err(BrokerError::RpcOverrideForbidden(format!(
                 "ERR_RPC_PARAM_FORBIDDEN: override \"{k}\" is rejected by host broker"
             )));
@@ -119,29 +143,43 @@ mod tests {
 
     #[test]
     fn test_zero_root_mount_invariant() {
-        let home = Path::new("/tmp");
-        assert!(matches!(
-            validate_mount_path(Path::new("/"), home),
-            Err(BrokerError::MountForbidden(_))
-        ));
-        assert!(matches!(
-            validate_mount_path(Path::new("/etc"), home),
-            Err(BrokerError::MountForbidden(_))
-        ));
-        assert!(matches!(
-            validate_mount_path(Path::new("/tmp"), home),
-            Err(BrokerError::MountForbidden(_))
-        ));
-
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("time")
             .as_nanos();
+        let home = std::env::temp_dir().join(format!("ocw-rust-home-{nonce}"));
+        let ssh_dir = home.join(".ssh");
+        fs::create_dir_all(&ssh_dir).expect("mkdir ssh");
+
+        assert!(matches!(
+            validate_mount_path(Path::new("/"), &home),
+            Err(BrokerError::MountForbidden(_))
+        ));
+        assert!(matches!(
+            validate_mount_path(Path::new("/etc"), &home),
+            Err(BrokerError::MountForbidden(_))
+        ));
+        if Path::new("/etc/ssl").is_dir() {
+            assert!(matches!(
+                validate_mount_path(Path::new("/etc/ssl"), &home),
+                Err(BrokerError::MountForbidden(_))
+            ));
+        }
+        assert!(matches!(
+            validate_mount_path(&home, &home),
+            Err(BrokerError::MountForbidden(_))
+        ));
+        assert!(matches!(
+            validate_mount_path(&ssh_dir, &home),
+            Err(BrokerError::MountForbidden(_))
+        ));
+
         let ws = std::env::temp_dir().join(format!("ocw-rust-ws-{nonce}"));
-        fs::create_dir_all(&ws).expect("mkdir");
-        let fake_home = Path::new("/nonexistent-home-check");
-        assert!(validate_mount_path(&ws, fake_home).is_ok());
+        fs::create_dir_all(&ws).expect("mkdir ws");
+        assert!(validate_mount_path(&ws, &home).is_ok());
+
         let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -150,6 +188,12 @@ mod tests {
         for bad in FORBIDDEN_RPC_FIELDS {
             assert!(matches!(
                 validate_rpc_keys(&["command", bad]),
+                Err(BrokerError::RpcOverrideForbidden(_))
+            ));
+        }
+        for mixed in ["ISRESUME", "AllowedDomains", " UID ", "MoUnTs"] {
+            assert!(matches!(
+                validate_rpc_keys(&["command", mixed]),
                 Err(BrokerError::RpcOverrideForbidden(_))
             ));
         }

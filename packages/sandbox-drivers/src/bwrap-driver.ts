@@ -49,23 +49,23 @@ export interface SandboxDriver {
  * Fixes the Armadin attack chain where caller-controlled `isResume`, `user`,
  * `uid`, `allowedDomains`, or `mounts` bypassed host-side containment.
  */
-const FORBIDDEN_RPC_OVERRIDES = [
-  "isResume",
+const FORBIDDEN_RPC_OVERRIDES = new Set([
+  "isresume",
   "user",
   "uid",
   "gid",
-  "allowedDomains",
+  "alloweddomains",
   "mounts",
   "privileged",
   "unshare",
-  "netMode",
-] as const;
+  "netmode",
+]);
 
 export function assertAuthorizedSpawnRPC(rawPayload: Record<string, unknown>): SpawnRequest {
-  for (const field of FORBIDDEN_RPC_OVERRIDES) {
-    if (field in rawPayload) {
+  for (const key of Object.keys(rawPayload)) {
+    if (FORBIDDEN_RPC_OVERRIDES.has(key.trim().toLowerCase())) {
       throw new Error(
-        `ERR_RPC_PARAM_FORBIDDEN: caller-supplied override "${field}" is strictly prohibited by host policy (THREAT-03).`,
+        `ERR_RPC_PARAM_FORBIDDEN: caller-supplied override "${key}" is strictly prohibited by host policy (THREAT-03).`,
       );
     }
   }

@@ -26,34 +26,56 @@ export const BLOCKED_BINARY_EXTENSIONS = new Set([
  * Zero-root-mount invariant (ADR-003 / THREAT-01 / TEST-SR-01).
  * Forbids mounting filesystem roots, $HOME directly, or sensitive system paths.
  */
-const FORBIDDEN_MOUNT_ROOTS = [
-  "/",
+const FORBIDDEN_SYSTEM_SUBTREES = [
   "/etc",
   "/root",
-  "/var",
   "/proc",
   "/sys",
   "/dev",
   "/boot",
   "/usr",
+  "/sbin",
+  "/bin",
+];
+
+const FORBIDDEN_HOME_SUBDIRS = [
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".kube",
+  ".config/gcloud",
+  ".docker",
 ];
 
 export function validateHostMountPath(rawPath: string): string {
-  if (!rawPath || typeof rawPath !== "string") {
-    throw new Error("ERR_MOUNT_INVALID: mount path must be a non-empty string.");
+  if (!rawPath || typeof rawPath !== "string" || rawPath.includes("\0")) {
+    throw new Error("ERR_MOUNT_INVALID: mount path must be a non-empty string without null bytes.");
   }
   const canonical = realpathSync(resolve(rawPath));
   const home = realpathSync(homedir());
 
+  if (canonical === "/" || canonical === "/var") {
+    throw new Error(
+      `ERR_MOUNT_FORBIDDEN: mounting system path "${canonical}" violates zero-root-mount invariant.`,
+    );
+  }
   if (canonical === home) {
     throw new Error(
       `ERR_MOUNT_FORBIDDEN: mounting $HOME (${home}) directly is forbidden; select a scoped workspace folder.`,
     );
   }
-  for (const forbidden of FORBIDDEN_MOUNT_ROOTS) {
-    if (canonical === forbidden) {
+  for (const forbidden of FORBIDDEN_SYSTEM_SUBTREES) {
+    if (canonical === forbidden || canonical.startsWith(`${forbidden}/`)) {
       throw new Error(
-        `ERR_MOUNT_FORBIDDEN: mounting system path "${canonical}" violates zero-root-mount invariant.`,
+        `ERR_MOUNT_FORBIDDEN: mounting system subtree "${canonical}" violates zero-root-mount invariant.`,
+      );
+    }
+  }
+  for (const sub of FORBIDDEN_HOME_SUBDIRS) {
+    const blocked = resolve(home, sub);
+    if (canonical === blocked || canonical.startsWith(`${blocked}/`)) {
+      throw new Error(
+        `ERR_MOUNT_FORBIDDEN: mounting credential directory "${canonical}" is forbidden.`,
       );
     }
   }

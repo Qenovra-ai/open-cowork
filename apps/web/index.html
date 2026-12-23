@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>OpenCowork v1.0.0 — Control Plane</title>
+  <title>OpenCowork v1.0.1 — Control Plane</title>
   <style>
     :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
     * { box-sizing:border-box; }
@@ -36,7 +36,7 @@
 <body>
   <header>
     <div>
-      <h1>OpenCowork Control Plane <span class="badge ok">v1.0.0</span></h1>
+      <h1>OpenCowork Control Plane <span class="badge ok">v1.0.1</span></h1>
       <div class="muted">Zero-root-mount sandbox · Host capability proxy · Multi-key router · Ephemeral browser · Sandboxed Office/PDF</div>
     </div>
     <div class="row">
@@ -151,6 +151,7 @@ Read markdown files in the mounted workspace and draft a concise status update.<
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     const headers = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + $("token").value.trim() });
 
     async function api(path, opts = {}) {
@@ -163,7 +164,7 @@ Read markdown files in the mounted workspace and draft a concise status update.<
     async function loadHealth() {
       const [{ data }, p] = await Promise.all([api("/api/health"), api("/api/parity")]);
       $("healthList").innerHTML = data.checks.map(c =>
-        `<div class="item"><span>${c.name} <span class="muted">${c.detail}</span></span><span class="badge ${c.ok ? "ok" : "warn"}">${c.ok ? "PASS" : "WARN"}</span></div>`
+        `<div class="item"><span>${esc(c.name)} <span class="muted">${esc(c.detail)}</span></span><span class="badge ${c.ok ? "ok" : "warn"}">${c.ok ? "PASS" : "WARN"}</span></div>`
       ).join("");
       const s = p.data.summary;
       $("parityBox").textContent = `Parity vs ${p.data.comparedAgainst}: ${s.ahead} Ahead · ${s.parity} Parity · ${s.trailing} Platform-Packaging`;
@@ -173,7 +174,7 @@ Read markdown files in the mounted workspace and draft a concise status update.<
       $("verifyList").innerHTML = `<div class="muted">Running bubblewrap probes...</div>`;
       const { data } = await api("/api/sandbox/verify");
       $("verifyList").innerHTML = data.results.map(r =>
-        `<div class="item"><span><strong>${r.id}</strong> — ${r.desc} <span class="muted">(${r.durationMs}ms)</span></span><span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "PASS" : "FAIL"}</span></div>`
+        `<div class="item"><span><strong>${esc(r.id)}</strong> — ${esc(r.desc)} <span class="muted">(${esc(r.durationMs)}ms)</span></span><span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "PASS" : "FAIL"}</span></div>`
       ).join("");
     }
 
@@ -203,7 +204,7 @@ Read markdown files in the mounted workspace and draft a concise status update.<
       const bin = atob(data.base64);
       const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes]));
-      $("offOut").innerHTML = `Generated <strong>${data.filename}</strong> (${data.bytes} B) · sha256: <code>${data.sha256.slice(0,16)}...</code> · <a style="color:#58a6ff" download="${data.filename}" href="${url}">Download</a>`;
+      $("offOut").innerHTML = `Generated <strong>${esc(data.filename)}</strong> (${esc(data.bytes)} B) · sha256: <code>${esc(String(data.sha256 || "").slice(0,16))}...</code> · <a style="color:#58a6ff" download="${esc(data.filename)}" href="${esc(url)}">Download</a>`;
     }
 
     async function snapBrowser() {
@@ -229,7 +230,7 @@ Read markdown files in the mounted workspace and draft a concise status update.<
         return;
       }
       $("scanOut").innerHTML = data.findings.map(f =>
-        `<div class="item"><span><strong>${f.ruleId}</strong> (${f.file}): ${f.message}</span><span class="badge ${f.severity === "high" ? "bad" : "warn"}">${f.severity.toUpperCase()}</span></div>`
+        `<div class="item"><span><strong>${esc(f.ruleId)}</strong> (${esc(f.file)}): ${esc(f.message)}</span><span class="badge ${f.severity === "high" ? "bad" : "warn"}">${esc(String(f.severity || "").toUpperCase())}</span></div>`
       ).join("");
     }
 
@@ -252,14 +253,22 @@ Read markdown files in the mounted workspace and draft a concise status update.<
         return;
       }
       $("sessionsList").innerHTML = data.sessions.map(s =>
-        `<div class="item"><span><strong>${s.id}</strong> <span class="muted">${s.state}</span></span><button class="danger" onclick="purgeSession('${s.id}')">Purge</button></div>`
+        `<div class="item"><span><strong>${esc(s.id)}</strong> <span class="muted">${esc(s.state)}</span></span><button class="danger" data-purge-id="${esc(s.id)}">Purge</button></div>`
       ).join("");
     }
 
-    window.purgeSession = async (id) => {
-      await api("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
-      loadSessions();
-    };
+    $("sessionsList").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-purge-id]");
+      if (!btn) return;
+      const id = btn.getAttribute("data-purge-id");
+      if (!id) return;
+      try {
+        await api("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+        await loadSessions();
+      } catch (e) {
+        alert(e.message);
+      }
+    });
 
     $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions()]).catch(e => alert(e.message));
     $("healthBtn").onclick = () => loadHealth().catch(e => alert(e.message));

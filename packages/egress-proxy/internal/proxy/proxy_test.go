@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -129,5 +130,51 @@ func TestPX02_SSRFMetadataBlocked(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 SSRF block for metadata IP, got %d", resp.StatusCode)
+	}
+}
+
+func TestPX03_PathTraversalAndBinaryBuffer(t *testing.T) {
+	rule := Rule{
+		ID:           "api-only",
+		Host:         "api.example.com",
+		PathPrefixes: []string{"/v1/"},
+		DenyPaths:    []string{"/v1/admin"},
+	}
+	cases := []struct {
+		name    string
+		raw     string
+		escaped string
+		wantOK  bool
+	}{
+		{"allowed", "/v1/items", "/v1/items", true},
+		{"dotdot", "/v1/../admin", "/v1/../admin", false},
+		{"encoded_dotdot", "/v1/foo", "/v1/%2e%2e/admin", false},
+		{"encoded_slash", "/v1/a/b", "/v1/a%2fb", false},
+		{"backslash", "/v1/a\\b", "/v1/a\\b", false},
+		{"deny_prefix", "/v1/admin/keys", "/v1/admin/keys", false},
+		{"double_slash_deny", "/v1//admin", "/v1//admin", false},
+	}
+	for _, tc := range cases {
+		ok, _ := matchPath(rule, tc.raw, tc.escaped)
+		if ok != tc.wantOK {
+			t.Errorf("case %s: matchPath(%q, %q) = %v, want %v", tc.name, tc.raw, tc.escaped, ok, tc.wantOK)
+		}
+	}
+
+	// Verify CA cache cap prevents unbounded memory growth.
+	ca, err := NewEphemeralCA()
+	if err != nil {
+		t.Fatalf("NewEphemeralCA: %v", err)
+	}
+	for i := 0; i < 270; i++ {
+		if _, err := ca.signHost(fmt.Sprintf("host-%d.example.com", i)); err != nil {
+			t.Fatalf("signHost %d: %v", i, err)
+		}
+	}
+	ca.mu.Lock()
+	cacheLen := len(ca.cache)
+	ca.mu.Unlock()
+	if cacheLen > 256 {
+		t.Fatalf("expected CA cache capped at 256, got %d", cacheLen)
 	}
 }

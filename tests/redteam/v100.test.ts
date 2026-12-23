@@ -17,6 +17,7 @@ test("TEST-API-OFFICE-DIFF-BRW-01: live /api/office/generate, /api/diff & /api/b
     port: 0,
     audit,
     uiHtmlPath: resolve("apps/web/index.html"),
+    allowLoopbackBrowserUnsafe: true,
   });
 
   const fixtureSrv = createServer((_req, res) => {

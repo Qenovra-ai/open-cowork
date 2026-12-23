@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // MaxFrameBytes bounds every length-prefixed host<->MicroVM RPC frame (OCW-012).
@@ -14,15 +15,15 @@ const MaxFrameBytes uint32 = 1 << 20 // 1 MiB
 // ForbiddenOverrides lists caller-supplied fields unconditionally rejected to
 // prevent Armadin-style privilege/egress escapes (THREAT-03 / TEST-RPC-01).
 var ForbiddenOverrides = []string{
-	"isResume",
+	"isresume",
 	"user",
 	"uid",
 	"gid",
-	"allowedDomains",
+	"alloweddomains",
 	"mounts",
 	"privileged",
 	"unshare",
-	"netMode",
+	"netmode",
 }
 
 // Request represents a framed JSON RPC request over vsock or 0600 UDS.
@@ -75,7 +76,7 @@ func ReadFrame(r io.Reader, out any) error {
 	return json.Unmarshal(buf, out)
 }
 
-// ValidateRequest enforces strict server-side parameter authorization (THREAT-03).
+// ValidateRequest enforces strict case-insensitive server-side parameter authorization (THREAT-03).
 func ValidateRequest(req Request) error {
 	if req.Method == "" {
 		return errors.New("ERR_RPC_INVALID: empty method")
@@ -85,9 +86,12 @@ func ValidateRequest(req Request) error {
 	default:
 		return fmt.Errorf("ERR_RPC_METHOD_DENIED: %q", req.Method)
 	}
-	for _, forbidden := range ForbiddenOverrides {
-		if _, exists := req.Params[forbidden]; exists {
-			return fmt.Errorf("ERR_RPC_PARAM_FORBIDDEN: override %q rejected (THREAT-03)", forbidden)
+	for k := range req.Params {
+		lower := strings.ToLower(strings.TrimSpace(k))
+		for _, forbidden := range ForbiddenOverrides {
+			if lower == forbidden {
+				return fmt.Errorf("ERR_RPC_PARAM_FORBIDDEN: override %q rejected (THREAT-03)", k)
+			}
 		}
 	}
 	return nil

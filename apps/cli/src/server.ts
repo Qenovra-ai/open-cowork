@@ -25,6 +25,7 @@ export interface ControlPlaneServerOptions {
   readonly authToken?: string;
   readonly audit: AuditStore;
   readonly uiHtmlPath?: string;
+  readonly allowLoopbackBrowserUnsafe?: boolean;
 }
 
 export interface ControlPlaneHandle {
@@ -79,6 +80,17 @@ function isAllowedOrigin(req: IncomingMessage, port: number): boolean {
   const origin = req.headers.origin;
   if (!origin) return true; // non-browser CLI/curl requests
   return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+}
+
+function isAllowedHost(req: IncomingMessage, port: number): boolean {
+  const hostHeader = (req.headers.host ?? "").trim().toLowerCase();
+  if (!hostHeader) return true;
+  return (
+    hostHeader === `127.0.0.1:${port}` ||
+    hostHeader === `localhost:${port}` ||
+    hostHeader === "127.0.0.1" ||
+    hostHeader === "localhost"
+  );
 }
 
 export async function runSandboxSelfTest(): Promise<
@@ -170,6 +182,10 @@ export async function startControlPlaneServer(
     const parsedUrl = new URL(req.url ?? "/", `http://${host}:${listenPort}`);
     const pathname = parsedUrl.pathname;
 
+    if (!isAllowedHost(req, listenPort)) {
+      writeJson(res, 403, { error: "ERR_HOST_FORBIDDEN", message: "Invalid Host header." });
+      return;
+    }
     if (!isAllowedOrigin(req, listenPort)) {
       writeJson(res, 403, { error: "ERR_ORIGIN_FORBIDDEN", message: "Cross-origin access denied." });
       return;
@@ -203,7 +219,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "1.0.0",
+          version: "1.0.1",
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -226,7 +242,13 @@ export async function startControlPlaneServer(
       }
 
       if (method === "DELETE" && pathname.startsWith("/api/sessions/")) {
-        const sessionId = decodeURIComponent(pathname.slice("/api/sessions/".length));
+        let sessionId: string;
+        try {
+          sessionId = decodeURIComponent(pathname.slice("/api/sessions/".length));
+        } catch {
+          writeJson(res, 400, { error: "ERR_SESSION_ID_INVALID", message: "Malformed URL encoding." });
+          return;
+        }
         if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId)) {
           writeJson(res, 400, { error: "ERR_SESSION_ID_INVALID" });
           return;
@@ -347,7 +369,8 @@ export async function startControlPlaneServer(
           writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "format must be docx, xlsx, pptx, or pdf." });
           return;
         }
-        const safeName = (body.filename ?? `deliverable.${body.format}`).replace(/[^A-Za-z0-9._-]/g, "_");
+        const rawName = (body.filename ?? `deliverable.${body.format}`).replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
+        const safeName = rawName.toLowerCase().endsWith(`.${body.format}`) ? rawName : `${rawName || "deliverable"}.${body.format}`;
         const tmpDir = mkdtempSync(join(tmpdir(), "ocw-api-office-"));
         const wsDir = join(tmpDir, "workspace");
         mkdirSync(wsDir, { recursive: true });
@@ -390,14 +413,17 @@ export async function startControlPlaneServer(
           writeJson(res, 503, { error: "ERR_BROWSER_MISSING", message: "No Chrome/Chromium binary available." });
           return;
         }
-        const snap = await snapshotUrlEphemeral(body.url, { chromeBin });
+        const snap = await snapshotUrlEphemeral(body.url, {
+          chromeBin,
+          allowLoopbackUnsafe: Boolean(opts.allowLoopbackBrowserUnsafe),
+        });
         writeJson(res, 200, snap);
         return;
       }
 
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "1.0.0",
+          version: "1.0.1",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           status: "verified",
@@ -420,7 +446,23 @@ export async function startControlPlaneServer(
 
       writeJson(res, 404, { error: "ERR_NOT_FOUND", path: pathname });
     } catch (err) {
-      writeJson(res, 500, { error: "ERR_INTERNAL", message: (err as Error).message });
+      const msg = (err as Error).message || "Internal error";
+      if (err instanceof SyntaxError) {
+        writeJson(res, 400, { error: "ERR_INVALID_JSON", message: "Malformed JSON request body." });
+      } else if (msg === "ERR_BODY_TOO_LARGE") {
+        writeJson(res, 413, { error: "ERR_BODY_TOO_LARGE", message: "Request body exceeds limit." });
+      } else if (msg.startsWith("ERR_BROWSER_SSRF_BLOCKED:")) {
+        writeJson(res, 403, { error: "ERR_BROWSER_SSRF_BLOCKED", message: msg });
+      } else if (
+        msg.startsWith("ERR_BROWSER_URL_INVALID:") ||
+        msg.startsWith("ERR_BROWSER_PROTOCOL:") ||
+        msg.startsWith("ERR_OFFICE_FORMAT_INVALID:") ||
+        msg.startsWith("ERR_OFFICE_FILENAME_INVALID:")
+      ) {
+        writeJson(res, 400, { error: msg.split(":")[0], message: msg });
+      } else {
+        writeJson(res, 500, { error: "ERR_INTERNAL", message: msg });
+      }
     }
   });
 

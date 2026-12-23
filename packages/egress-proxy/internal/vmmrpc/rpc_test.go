@@ -73,3 +73,18 @@ func TestRPC01_FramedProtocolAndOverrideRejection(t *testing.T) {
 	}
 	<-done
 }
+
+func TestRPC02_CaseInsensitiveOverrideRejection(t *testing.T) {
+	badPayloads := []map[string]any{
+		{"command": "id", "ISRESUME": true},
+		{"command": "id", "AllowedDomains": []string{"*"}},
+		{"command": "id", " UID ": 0},
+		{"command": "id", "MoUnTs": []string{"/"}},
+	}
+	for _, params := range badPayloads {
+		err := ValidateRequest(Request{ID: "x", Method: "process.spawn", Params: params})
+		if err == nil || !strings.Contains(err.Error(), "ERR_RPC_PARAM_FORBIDDEN") {
+			t.Errorf("expected ERR_RPC_PARAM_FORBIDDEN for %+v, got %v", params, err)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -17,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	stdpath "path"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +157,9 @@ func (ca *EphemeralCA) signHost(host string) (*tls.Certificate, error) {
 	if cached, ok := ca.cache[host]; ok {
 		return cached, nil
 	}
+	if len(ca.cache) >= 256 {
+		clear(ca.cache)
+	}
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -241,6 +246,7 @@ func (p *Proxy) Server(addr string) *http.Server {
 		Handler:           p,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 }
 
@@ -323,21 +329,26 @@ func matchMethod(allowed []string, method string) bool {
 	return false
 }
 
-func matchPath(rule Rule, path string) (bool, string) {
+func matchPath(rule Rule, rawPath, escapedPath string) (bool, string) {
+	lowerEscaped := strings.ToLower(escapedPath)
+	if strings.Contains(lowerEscaped, "%2e%2e") || strings.Contains(rawPath, "..") || strings.Contains(lowerEscaped, "%2f") || strings.Contains(lowerEscaped, "\\") {
+		return false, fmt.Sprintf("path %q contains forbidden traversal or encoded separator sequence", rawPath)
+	}
+	cleanPath := stdpath.Clean("/" + rawPath)
 	for _, deny := range rule.DenyPaths {
-		if strings.HasPrefix(path, deny) {
-			return false, fmt.Sprintf("path %q matches deny prefix %q", path, deny)
+		if strings.HasPrefix(cleanPath, stdpath.Clean("/"+deny)) {
+			return false, fmt.Sprintf("path %q matches deny prefix %q", cleanPath, deny)
 		}
 	}
 	if len(rule.PathPrefixes) == 0 {
 		return true, ""
 	}
 	for _, prefix := range rule.PathPrefixes {
-		if strings.HasPrefix(path, prefix) {
+		if strings.HasPrefix(cleanPath, stdpath.Clean("/"+prefix)) {
 			return true, ""
 		}
 	}
-	return false, fmt.Sprintf("path %q not allowed by rule %q", path, rule.ID)
+	return false, fmt.Sprintf("path %q not allowed by rule %q", cleanPath, rule.ID)
 }
 
 func (p *Proxy) findHostRule(sessionID, host string, port int) *Rule {
@@ -353,7 +364,7 @@ func (p *Proxy) findHostRule(sessionID, host string, port int) *Rule {
 	return nil
 }
 
-func (p *Proxy) evaluateRequest(sessionID, host string, port int, path, method string) (*Rule, string) {
+func (p *Proxy) evaluateRequest(sessionID, host string, port int, rawPath, escapedPath, method string) (*Rule, string) {
 	for i := range p.policy.Rules {
 		r := &p.policy.Rules[i]
 		if r.SessionID != "" && r.SessionID != sessionID {
@@ -365,13 +376,13 @@ func (p *Proxy) evaluateRequest(sessionID, host string, port int, path, method s
 		if !matchMethod(r.AllowMethods, method) {
 			return nil, fmt.Sprintf("method %s denied on %s by rule %s", method, host, r.ID)
 		}
-		ok, reason := matchPath(*r, path)
+		ok, reason := matchPath(*r, rawPath, escapedPath)
 		if !ok {
 			return nil, reason
 		}
 		return r, ""
 	}
-	return nil, fmt.Sprintf("no capability rule allows %s %s:%d%s", method, host, port, path)
+	return nil, fmt.Sprintf("no capability rule allows %s %s:%d%s", method, host, port, rawPath)
 }
 
 func writeBlocked(w http.ResponseWriter, host, reason string) {
@@ -491,11 +502,15 @@ func (p *Proxy) handleMITM(clientConn net.Conn, sessionID, host string, port int
 		MinVersion:   tls.VersionTLS12,
 	})
 	defer tlsConn.Close()
+	if err := tlsConn.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		return
+	}
 	if err := tlsConn.Handshake(); err != nil {
 		return
 	}
 	reader := bufio.NewReader(tlsConn)
 	for {
+		_ = tlsConn.SetDeadline(time.Now().Add(60 * time.Second))
 		req, err := http.ReadRequest(reader)
 		if err != nil {
 			return
@@ -509,12 +524,18 @@ func (p *Proxy) handleMITM(clientConn net.Conn, sessionID, host string, port int
 	}
 }
 
+const maxProxyBodyBytes int64 = 16 << 20 // 16 MiB
+
 func (p *Proxy) forwardHTTP(w http.ResponseWriter, r *http.Request, sessionID, scheme, host string, port int) {
 	path := r.URL.Path
 	if path == "" {
 		path = "/"
 	}
-	rule, denyReason := p.evaluateRequest(sessionID, host, port, path, r.Method)
+	escapedPath := r.URL.EscapedPath()
+	if escapedPath == "" {
+		escapedPath = "/"
+	}
+	rule, denyReason := p.evaluateRequest(sessionID, host, port, path, escapedPath, r.Method)
 	if rule == nil {
 		p.emit(DecisionEvent{
 			SessionID: sessionID,
@@ -537,6 +558,7 @@ func (p *Proxy) forwardHTTP(w http.ResponseWriter, r *http.Request, sessionID, s
 		writeBlocked(w, host, err.Error())
 		return
 	}
+	outReq.Host = outURL.Host
 	outReq.Header = r.Header.Clone()
 	outReq.Header.Del("X-OpenCowork-Session")
 
@@ -610,15 +632,16 @@ func (p *Proxy) forwardHTTP(w http.ResponseWriter, r *http.Request, sessionID, s
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxProxyBodyBytes))
 }
 
 type bufferedResponseWriter struct {
-	conn   net.Conn
-	header http.Header
-	code   int
-	buf    strings.Builder
-	wrote  bool
+	conn      net.Conn
+	header    http.Header
+	code      int
+	buf       bytes.Buffer
+	wrote     bool
+	truncated bool
 }
 
 func newBufferedResponseWriter(conn net.Conn) *bufferedResponseWriter {
@@ -640,16 +663,25 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 	if !b.wrote {
 		b.wrote = true
 	}
+	remaining := int(maxProxyBodyBytes) - b.buf.Len()
+	if remaining <= 0 {
+		b.truncated = true
+		return len(p), nil
+	}
+	if len(p) > remaining {
+		b.truncated = true
+		return b.buf.Write(p[:remaining])
+	}
 	return b.buf.Write(p)
 }
 
 func (b *bufferedResponseWriter) flush() {
-	body := b.buf.String()
+	body := b.buf.Bytes()
 	statusText := http.StatusText(b.code)
 	if statusText == "" {
 		statusText = "Status"
 	}
-	var out strings.Builder
+	var out bytes.Buffer
 	fmt.Fprintf(&out, "HTTP/1.1 %d %s\r\n", b.code, statusText)
 	b.header.Del("Content-Length")
 	b.header.Del("Transfer-Encoding")
@@ -661,6 +693,8 @@ func (b *bufferedResponseWriter) flush() {
 		}
 	}
 	out.WriteString("\r\n")
-	out.WriteString(body)
-	_, _ = io.WriteString(b.conn, out.String())
+	_, _ = b.conn.Write(out.Bytes())
+	if len(body) > 0 {
+		_, _ = b.conn.Write(body)
+	}
 }

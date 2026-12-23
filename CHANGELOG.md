@@ -2,6 +2,21 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `1.0.1` (2026-12-23)
+
+- **Security Audit Remediation (`OCW-038`, `SEC-01`–`SEC-10`):**
+  - `SEC-01` [HIGH]: Escaped all dynamic `innerHTML` interpolations in `apps/web/index.html` and replaced inline `onclick` with delegated `data-purge-id` handler to eliminate DOM XSS.
+  - `SEC-02` [HIGH]: Added DNS-resolving SSRF guard `validateBrowserTargetUrl()` in `packages/browser-engine` blocking cloud metadata (`169.254.0.0/16`, `metadata.google.internal`), RFC1918, link-local, CGNAT, and loopback (unless explicitly opted in via `allowLoopbackBrowserUnsafe`).
+  - `SEC-03` [HIGH]: Hardened Go `proxy.matchPath()` to reject `..`, `%2e%2e`, `%2f`, and `\` traversal/encoding tricks and canonicalize with `path.Clean`.
+  - `SEC-04` [HIGH]: Upgraded zero-root-mount validation in both `packages/sandbox-drivers/src/path-guard.ts` and Rust `apps/desktop/src-tauri/src/lib.rs` to block sensitive system subtrees (`/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`, `/usr`, `/sbin`, `/bin`), `$HOME` credential dirs (`.ssh`, `.aws`, `.gnupg`, `.kube`, `.config/gcloud`, `.docker`), and null bytes.
+  - `SEC-05` [HIGH]: Removed raw format string interpolation from Python runner in `packages/agent-core/src/office.ts`; added runtime format allowlist, workspace-relative filename guard, and extension verification.
+  - `SEC-06` [MEDIUM]: Added `Host` header validation (DNS rebinding guard), safe `decodeURIComponent`, and clean `400`/`403`/`413` HTTP error mapping in `apps/cli/src/server.ts`.
+  - `SEC-07` [MEDIUM]: Added `MaxHeaderBytes` (`1 MiB`), TLS read/write deadlines (`60s`), CA cache cap (`256`), `outReq.Host` sync, `16 MiB` response cap, and binary-safe `bytes.Buffer` writer in Go `egress-proxy`.
+  - `SEC-08` [MEDIUM]: Enforced case-insensitive forbidden RPC override rejection across Go (`vmmrpc`), Rust (`lib.rs`), and TypeScript (`bwrap-driver.ts`).
+  - `SEC-09` [MEDIUM]: Made `CredentialVault.save()` atomic (`0600` temp file + `renameSync`), pinned explicit `scrypt` params (`N=16384, r=8, p=1`), and sanitized decrypt error messages.
+  - `SEC-10` [MEDIUM]: Added `1 MiB` payload limit and `10,000`-entry dedup map cap to `WebhookGate.verify()` in `packages/trigger-bus`.
+- Added regression tests across Go, Rust, and Node 22 red-team suites (`tests/redteam/audit-fixes.test.ts`).
+
 ## `1.0.0` (2026-12-23)
 
 - Wired live `/api/office/generate`, `/api/browser/snapshot`, and `/api/diff` endpoints in `apps/cli/src/server.ts`.
