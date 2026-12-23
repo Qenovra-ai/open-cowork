@@ -2,7 +2,7 @@
 
 Open-source (`Apache-2.0`), model-agnostic, multi-key hardened AI coworker inspired by Claude Cowork—designed to fix its documented 2026 containment, credential, and governance gaps.
 
-## What's Inside (`v0.2.0-alpha`)
+## What's Inside (`v0.3.0-alpha`)
 
 - **`docs/`** — Complete **37-document engineering specification suite** (8,642 lines, [docs/README.md](docs/README.md)).
 - **`packages/credential-vault`** — Host-only vault with `secret_ref://` URIs, `AES-256-GCM` `0600` encrypted storage, and `SecretScrubber`.
@@ -13,8 +13,9 @@ Open-source (`Apache-2.0`), model-agnostic, multi-key hardened AI coworker inspi
 - **`packages/agent-core`** — Host-loop OODA engine, nonce-escaped `untrusted_data` envelopes, progressive `SKILL.md` discovery, and 9 safe tools (`read_file`, `write_file`, `edit_file`, `delete_file`, `glob`, `grep`, `exec_bash`, `web_fetch`, `memory_propose`).
 - **`packages/plugin-sdk`** — Cowork-compatible `.claude-plugin/plugin.json` validator and static `SKILL.md` security scanner (`SCAN-01`..`SCAN-06`).
 - **`packages/mcp-broker`** — Canonical JSON SHA-256 tool-schema hash pinning, automatic rug-pull quarantine (`TEST-MCP-01`), and `bwrap`-wrapped local MCP command launcher.
-- **`apps/cli`** — `opencowork` CLI (`doctor`, `sandbox verify`, `keys status`, `run`, `session`).
-- **`tests/redteam`** — 11/11 automated red-team & E2E tests (`TEST-SR-01..03`, `TEST-RPC-01`, `TEST-KEY-01`, `TEST-AUD-01`, `TEST-MEM-01`, `TEST-MCP-01`, `TEST-SCAN-01`, `TEST-BRIDGE-01`, `AgentRuntime` E2E) + Go `-race` tests (`TestPX01`, `TestPX02`).
+- **`packages/trigger-bus`** — 5-field UTC cron parser/matcher, HMAC-SHA256 webhook verification with `±300s` replay protection & idempotency deduplication, and unattended permission ceilings.
+- **`apps/cli` & `apps/web`** — `opencowork` CLI (`doctor`, `sandbox verify`, `keys status`, `plugin scan`, `mcp hash`, `serve`, `run`, `session`) + hardened loopback-only Control-Plane Web UI (`Bearer` auth, `Origin` check, strict `CSP`, `X-Frame-Options: DENY`).
+- **`tests/redteam`** — **14/14** automated red-team & E2E tests (`TEST-SR-01..03`, `TEST-RPC-01`, `TEST-KEY-01`, `TEST-AUD-01`, `TEST-MEM-01`, `TEST-MCP-01`, `TEST-SCAN-01`, `TEST-BRIDGE-01`, `TEST-CRON-01`, `TEST-TRIG-01`, `TEST-WEB-01`, `AgentRuntime` E2E) + Go `-race` tests (`TestPX01`, `TestPX02`).
 
 ## Quickstart
 
@@ -25,6 +26,7 @@ pnpm run test:proxy
 pnpm run test:redteam
 pnpm run doctor
 pnpm run sandbox:verify
+pnpm run serve   # starts local Control-Plane UI on http://127.0.0.1:4173
 ```
 
 ## Example `pools.json` (Multi-Key Failover)

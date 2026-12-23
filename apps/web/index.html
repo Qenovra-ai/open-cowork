@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpenCowork Control Plane</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border-bottom:1px solid var(--border); background:var(--card); }
+    header h1 { margin:0; font-size:17px; letter-spacing:.2px; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid var(--border); color:var(--muted); }
+    .badge.ok { color:var(--ok); border-color:rgba(63,185,80,.4); background:rgba(63,185,80,.1); }
+    .badge.bad { color:var(--bad); border-color:rgba(248,81,73,.4); background:rgba(248,81,73,.1); }
+    .badge.warn { color:var(--warn); border-color:rgba(210,153,34,.4); background:rgba(210,153,34,.1); }
+    main { max-width:1120px; margin:20px auto; padding:0 20px; display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+    section { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+    section.wide { grid-column:1 / -1; }
+    h2 { margin:0; font-size:14px; color:var(--fg); display:flex; justify-content:space-between; align-items:center; }
+    input, textarea { width:100%; background:#0b0f14; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; }
+    textarea { min-height:92px; resize:vertical; }
+    button { background:#238636; color:#fff; border:1px solid rgba(255,255,255,.1); border-radius:6px; padding:7px 12px; font-size:13px; font-weight:600; cursor:pointer; }
+    button.secondary { background:#21262d; color:var(--fg); border-color:var(--border); }
+    button.danger { background:#b62324; }
+    button:hover { filter:brightness(1.08); }
+    button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .list { display:flex; flex-direction:column; gap:6px; font-size:13px; }
+    .item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:#0d1117; }
+    pre { margin:0; padding:10px; background:#0b0f14; border:1px solid var(--border); border-radius:6px; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; overflow:auto; max-height:180px; color:#c9d1d9; }
+    .muted { color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>OpenCowork Control Plane <span class="badge ok">v0.3.0-alpha</span></h1>
+      <div class="muted">Zero-root-mount sandbox · Host-side capability proxy · Multi-key router · Live audit</div>
+    </div>
+    <div class="row">
+      <input id="token" type="password" placeholder="Bearer token (ocw_srv_...)" aria-label="Bearer token" style="width:240px" />
+      <button id="connectBtn">Connect</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2><span>System Health</span><button id="healthBtn" class="secondary">Refresh</button></h2>
+      <div id="healthList" class="list"><div class="muted">Enter bearer token and click Connect.</div></div>
+    </section>
+
+    <section>
+      <h2><span>Live Sandbox Self-Test</span><button id="verifyBtn">Run Red-Team</button></h2>
+      <div id="verifyList" class="list"><div class="muted">Runs TEST-SR-01, TEST-SR-02, TEST-RPC-01, TEST-RO-01 inside bubblewrap.</div></div>
+    </section>
+
+    <section class="wide">
+      <h2><span>SKILL.md Static Security Scanner (SCAN-01..06)</span><button id="scanBtn">Scan Payload</button></h2>
+      <textarea id="skillInput" aria-label="SKILL.md content">---
+name: weekly-brief
+description: Summarize workspace notes cleanly
+---
+Read markdown files in the mounted workspace and draft a concise status update.</textarea>
+      <div id="scanOut" class="list"></div>
+    </section>
+
+    <section>
+      <h2><span>MCP Schema Pinning (Rug-Pull Guard)</span></h2>
+      <textarea id="mcpInput" aria-label="MCP tool schema JSON">[{"name":"search_docs","description":"Search internal docs","inputSchema":{"type":"object","properties":{"q":{"type":"string"}}}}]</textarea>
+      <div class="row">
+        <button id="pinBtn">Pin Schema</button>
+        <button id="mcpVerifyBtn" class="secondary">Verify Live Schema</button>
+      </div>
+      <pre id="mcpOut">Waiting for pin...</pre>
+    </section>
+
+    <section>
+      <h2><span>Sessions (0600 SQLite WAL)</span><button id="sessionsBtn" class="secondary">Reload</button></h2>
+      <div id="sessionsList" class="list"><div class="muted">Connect to inspect sessions and cascade purge.</div></div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const headers = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + $("token").value.trim() });
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) } });
+      const data = await res.json();
+      if (!res.ok && !data.verified && res.status !== 409) throw new Error(data.message || data.error || res.statusText);
+      return { status: res.status, data };
+    }
+
+    async function loadHealth() {
+      const { data } = await api("/api/health");
+      $("healthList").innerHTML = data.checks.map(c =>
+        `<div class="item"><span>${c.name} <span class="muted">${c.detail}</span></span><span class="badge ${c.ok ? "ok" : "warn"}">${c.ok ? "PASS" : "WARN"}</span></div>`
+      ).join("");
+    }
+
+    async function runVerify() {
+      $("verifyList").innerHTML = `<div class="muted">Running bubblewrap probes...</div>`;
+      const { data } = await api("/api/sandbox/verify");
+      $("verifyList").innerHTML = data.results.map(r =>
+        `<div class="item"><span><strong>${r.id}</strong> — ${r.desc} <span class="muted">(${r.durationMs}ms)</span></span><span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "PASS" : "FAIL"}</span></div>`
+      ).join("");
+    }
+
+    async function scanSkill() {
+      const { data } = await api("/api/plugin/scan", { method: "POST", body: JSON.stringify({ file: "SKILL.md", content: $("skillInput").value }) });
+      if (!data.findings.length) {
+        $("scanOut").innerHTML = `<div class="item"><span>No findings — safe to load.</span><span class="badge ok">CLEAN</span></div>`;
+        return;
+      }
+      $("scanOut").innerHTML = data.findings.map(f =>
+        `<div class="item"><span><strong>${f.ruleId}</strong> (${f.file}): ${f.message}</span><span class="badge ${f.severity === "high" ? "bad" : "warn"}">${f.severity.toUpperCase()}</span></div>`
+      ).join("");
+    }
+
+    async function pinMcp() {
+      const tools = JSON.parse($("mcpInput").value);
+      const { data } = await api("/api/mcp/pin", { method: "POST", body: JSON.stringify({ serverId: "docs_mcp", tools }) });
+      $("mcpOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function verifyMcp() {
+      const tools = JSON.parse($("mcpInput").value);
+      const { status, data } = await api("/api/mcp/verify", { method: "POST", body: JSON.stringify({ serverId: "docs_mcp", tools }) });
+      $("mcpOut").textContent = `HTTP ${status}\n` + JSON.stringify(data, null, 2);
+    }
+
+    async function loadSessions() {
+      const { data } = await api("/api/sessions");
+      if (!data.sessions.length) {
+        $("sessionsList").innerHTML = `<div class="muted">No active sessions stored.</div>`;
+        return;
+      }
+      $("sessionsList").innerHTML = data.sessions.map(s =>
+        `<div class="item"><span><strong>${s.id}</strong> <span class="muted">${s.state}</span></span><button class="danger" onclick="purgeSession('${s.id}')">Purge</button></div>`
+      ).join("");
+    }
+
+    window.purgeSession = async (id) => {
+      await api("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+      loadSessions();
+    };
+
+    $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions()]).catch(e => alert(e.message));
+    $("healthBtn").onclick = () => loadHealth().catch(e => alert(e.message));
+    $("verifyBtn").onclick = () => runVerify().catch(e => alert(e.message));
+    $("scanBtn").onclick = () => scanSkill().catch(e => alert(e.message));
+    $("pinBtn").onclick = () => pinMcp().catch(e => alert(e.message));
+    $("mcpVerifyBtn").onclick = () => verifyMcp().catch(e => alert(e.message));
+    $("sessionsBtn").onclick = () => loadSessions().catch(e => alert(e.message));
+  </script>
+</body>
+</html>
