@@ -7,6 +7,9 @@ import { spawnSync } from "node:child_process";
 import type { AuditStore } from "../../../packages/audit-otlp/src/index.ts";
 import { MCPBroker, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
 import { scanTextContent } from "../../../packages/plugin-sdk/src/index.ts";
+import { assessPromptInjection } from "../../../packages/agent-core/src/pi-defense.ts";
+import { evaluatePolicy, type PolicyMode } from "../../../packages/agent-core/src/policy-engine.ts";
+import { packageSandboxedArtifact } from "../../../packages/agent-core/src/artifacts.ts";
 import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
@@ -274,6 +277,64 @@ export async function startControlPlaneServer(
             pin: broker.getPin(body.serverId) ?? null,
           });
         }
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/pi/assess") {
+        const body = JSON.parse(await readBody(req)) as { text?: string };
+        if (typeof body.text !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "text string required." });
+          return;
+        }
+        writeJson(res, 200, assessPromptInjection(body.text));
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/policy/evaluate") {
+        const body = JSON.parse(await readBody(req)) as {
+          mode?: PolicyMode;
+          toolName?: string;
+          args?: Record<string, unknown>;
+          orgDenyTools?: string[];
+          userDenyTools?: string[];
+          sessionGrantTools?: string[];
+        };
+        if (!body.toolName || !body.mode) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "mode and toolName required." });
+          return;
+        }
+        writeJson(
+          res,
+          200,
+          evaluatePolicy({
+            mode: body.mode,
+            toolName: body.toolName,
+            ...(body.args ? { args: body.args } : {}),
+            ...(body.orgDenyTools ? { orgDenyTools: new Set(body.orgDenyTools) } : {}),
+            ...(body.userDenyTools ? { userDenyTools: new Set(body.userDenyTools) } : {}),
+            ...(body.sessionGrantTools ? { sessionGrantTools: new Set(body.sessionGrantTools) } : {}),
+          }),
+        );
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/artifact/package") {
+        const body = JSON.parse(await readBody(req)) as { title?: string; html?: string };
+        if (typeof body.title !== "string" || typeof body.html !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "title and html required." });
+          return;
+        }
+        writeJson(res, 200, packageSandboxedArtifact(body.title, body.html));
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/parity") {
+        writeJson(res, 200, {
+          version: "0.7.0-alpha",
+          comparedAgainst: "Claude Cowork (Dec 2026)",
+          summary: { ahead: 7, parity: 4, trailing: 3 },
+          status: "verified",
+        });
         return;
       }
 

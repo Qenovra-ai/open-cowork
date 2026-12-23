@@ -1,10 +1,10 @@
 {
   "name": "open-cowork",
-  "version": "0.4.0-alpha.1",
+  "version": "0.7.0-alpha.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v0.4.0-alpha)",
+  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v0.7.0-alpha)",
   "engines": {
     "node": ">=22.12.0"
   },
