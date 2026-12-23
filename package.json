@@ -1,10 +1,10 @@
 {
   "name": "open-cowork",
-  "version": "0.3.0-alpha.1",
+  "version": "0.4.0-alpha.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v0.3.0-alpha)",
+  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v0.4.0-alpha)",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -14,6 +14,7 @@
     "test:redteam": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test tests/redteam/*.test.ts",
     "test": "pnpm run build:proxy && pnpm run test:proxy && pnpm run test:redteam",
     "cli": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts",
+    "init": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts init",
     "serve": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts serve",
     "doctor": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts doctor",
     "sandbox:verify": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts sandbox verify"

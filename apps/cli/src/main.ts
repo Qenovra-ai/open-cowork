@@ -1,28 +1,37 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings=ExperimentalWarning
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { AuditStore } from "../../../packages/audit-otlp/src/index.ts";
 import { CredentialVault } from "../../../packages/credential-vault/src/index.ts";
 import { MultiKeyLLMRouter, type LLMPoolConfig } from "../../../packages/llm-router/src/index.ts";
 import { hashToolSchemas, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
 import { scanPluginDirectory } from "../../../packages/plugin-sdk/src/index.ts";
-import { BubblewrapDriver, assertAuthorizedSpawnRPC, resolveSafeFilePath, validateHostMountPath } from "../../../packages/sandbox-drivers/src/index.ts";
+import {
+  BubblewrapDriver,
+  assertAuthorizedSpawnRPC,
+  resolveSafeFilePath,
+  startProxyBridge,
+  validateHostMountPath,
+  type ProxyBridgeHandle,
+} from "../../../packages/sandbox-drivers/src/index.ts";
 import { AgentRuntime } from "../../../packages/agent-core/src/index.ts";
 import { startControlPlaneServer } from "./server.ts";
 
 function usage(): void {
-  console.log(`OpenCowork v0.3.0-alpha CLI
+  console.log(`OpenCowork v0.4.0-alpha CLI
 
 Usage:
   opencowork doctor
+  opencowork init [--dir .opencowork]
   opencowork sandbox verify
   opencowork keys status [--config <pools.json>]
   opencowork plugin scan <plugin-dir>
   opencowork mcp hash <tools.json>
   opencowork serve [--port 4173] [--db .opencowork/state.sqlite]
-  opencowork run --workspace <dir> --config <pools.json> --pool <name> --prompt "<text>" [--mode ro|rw|rw-no-delete] [--max-usd <n>]
+  opencowork run --workspace <dir> --config <pools.json> --pool <name> --prompt "<text>" [--policy <policy.json>] [--mode ro|rw|rw-no-delete] [--max-usd <n>]
   opencowork session list [--db <path>]
   opencowork session delete <sessionId> [--db <path>]
 `);
@@ -128,11 +137,20 @@ async function cmdKeysStatus(args: string[]): Promise<number> {
   return 0;
 }
 
+async function getFreeLoopbackPort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>((r) => probe.close(() => r()));
+  return port;
+}
+
 async function cmdRun(args: string[]): Promise<number> {
   const workspace = parseFlag(args, "--workspace");
   const cfgPath = parseFlag(args, "--config");
   const pool = parseFlag(args, "--pool") ?? "default";
   const prompt = parseFlag(args, "--prompt");
+  const policyPath = parseFlag(args, "--policy");
   const mode = (parseFlag(args, "--mode") ?? "rw-no-delete") as "ro" | "rw" | "rw-no-delete";
   const maxUsd = Number(parseFlag(args, "--max-usd") ?? "1.0");
   const dbPath = parseFlag(args, "--db") ?? ".opencowork/state.sqlite";
@@ -149,10 +167,48 @@ async function cmdRun(args: string[]): Promise<number> {
   const audit = new AuditStore(dbPath, { scrubber: vault.scrubber });
   const sessionId = `sess_${Date.now()}`;
 
+  let proxyProc: ChildProcess | undefined;
+  let bridge: ProxyBridgeHandle | undefined;
+  let proxyTmpDir: string | undefined;
+
   try {
-    const sbxSession = driver.createSession(sessionId, [
-      { label: "workspace", hostPath: workspace, mode },
-    ]);
+    let proxyOptions: { proxySocketPath?: string; caCertPath?: string } = {};
+    if (policyPath) {
+      const proxyBin = resolve("packages/egress-proxy/bin/egress-proxy");
+      if (!existsSync(proxyBin)) {
+        throw new Error(`ERR_PROXY_MISSING: build Go proxy first (pnpm run build:proxy).`);
+      }
+      proxyTmpDir = mkdtempSync(join(tmpdir(), "ocw-proxy-"));
+      const caPath = join(proxyTmpDir, "ca.pem");
+      const sockPath = join(proxyTmpDir, "proxy.sock");
+      const proxyPort = await getFreeLoopbackPort();
+      proxyProc = spawn(
+        proxyBin,
+        ["-addr", `127.0.0.1:${proxyPort}`, "-policy", resolve(policyPath), "-ca-out", caPath],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      await new Promise<void>((resolveReady, rejectReady) => {
+        const timer = setTimeout(() => rejectReady(new Error("Go egress-proxy startup timeout")), 5000);
+        proxyProc!.stderr?.on("data", (chunk: Buffer) => {
+          if (chunk.toString("utf8").includes("listening")) {
+            clearTimeout(timer);
+            resolveReady();
+          }
+        });
+        proxyProc!.on("exit", (code) => {
+          clearTimeout(timer);
+          rejectReady(new Error(`Go egress-proxy exited early (${code})`));
+        });
+      });
+      bridge = await startProxyBridge(sockPath, "127.0.0.1", proxyPort);
+      proxyOptions = { proxySocketPath: sockPath, caCertPath: caPath };
+    }
+
+    const sbxSession = driver.createSession(
+      sessionId,
+      [{ label: "workspace", hostPath: workspace, mode }],
+      proxyOptions,
+    );
     audit.createSession(sessionId, sbxSession.mounts[0]!.hostPath);
     const vk = router.issueVirtualKey({ label: sessionId, maxUsd, maxSteps: 12 });
     const runtime = new AgentRuntime(router, driver, audit);
@@ -167,6 +223,9 @@ async function cmdRun(args: string[]): Promise<number> {
     console.log(`\n[${res.state}] (${res.turns} turn(s))\n${res.finalText}`);
     return res.state === "completed" ? 0 : 1;
   } finally {
+    if (bridge) await bridge.close();
+    if (proxyProc) proxyProc.kill("SIGTERM");
+    if (proxyTmpDir) rmSync(proxyTmpDir, { recursive: true, force: true });
     audit.close();
   }
 }
@@ -236,11 +295,67 @@ async function cmdServe(args: string[]): Promise<number> {
   return 0;
 }
 
+async function cmdInit(args: string[]): Promise<number> {
+  const targetDir = resolve(parseFlag(args, "--dir") ?? ".opencowork");
+  mkdirSync(targetDir, { recursive: true, mode: 0o700 });
+
+  const poolsExample = [
+    {
+      name: "reasoning",
+      strategy: "priority-failover",
+      cooldownBaseMs: 15000,
+      keys: [
+        {
+          id: "anthropic_primary",
+          provider: "anthropic",
+          baseUrl: "https://api.anthropic.com",
+          model: "claude-sonnet-4-6",
+          secretRef: "secret_ref://env/ANTHROPIC_API_KEY",
+          dailyBudgetUsd: 5.0,
+        },
+        {
+          id: "openrouter_backup",
+          provider: "openai-compatible",
+          baseUrl: "https://openrouter.ai/api",
+          model: "anthropic/claude-sonnet-4.6",
+          secretRef: "secret_ref://env/OPENROUTER_API_KEY",
+        },
+      ],
+    },
+  ];
+
+  const policyExample = {
+    rules: [
+      {
+        id: "allow-github-read",
+        host: "api.github.com",
+        ports: [443],
+        allow_methods: ["GET", "HEAD"],
+        path_prefixes: ["/repos/"],
+        mitm: true,
+        inject_headers: {},
+      },
+    ],
+  };
+
+  const poolsPath = join(targetDir, "pools.example.json");
+  const policyPath = join(targetDir, "policy.example.json");
+  writeFileSync(poolsPath, JSON.stringify(poolsExample, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  writeFileSync(policyPath, JSON.stringify(policyExample, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  console.log(`Initialized OpenCowork config templates in ${targetDir}`);
+  console.log(`  - ${poolsPath} (mode 0600, secret_ref:// only)`);
+  console.log(`  - ${policyPath} (mode 0600, default-deny egress)`);
+  return 0;
+}
+
 const [, , cmd, ...rest] = process.argv;
 let code = 0;
 switch (cmd) {
   case "doctor":
     code = await cmdDoctor();
+    break;
+  case "init":
+    code = await cmdInit(rest);
     break;
   case "sandbox":
     code = rest[0] === "verify" ? await cmdSandboxVerify() : 1;

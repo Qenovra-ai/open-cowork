@@ -1,0 +1,56 @@
+name: OpenCowork CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Go Proxy, Red-Team & CLI Gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install sandbox system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat curl
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: packages/egress-proxy/go.mod
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Build Go capability egress proxy
+        run: pnpm run build:proxy
+
+      - name: Run Go proxy tests with race detector
+        run: pnpm run test:proxy
+
+      - name: Run Node 22 red-team & integration suite
+        run: pnpm run test:redteam
+
+      - name: Run CLI doctor, sandbox self-test & sample plugin scan
+        run: |
+          pnpm run doctor
+          pnpm run sandbox:verify
+          pnpm run cli plugin scan plugins/weekly-brief
+          pnpm run cli mcp hash plugins/weekly-brief/tools.json

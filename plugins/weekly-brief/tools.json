@@ -1,0 +1,25 @@
+[
+  {
+    "name": "list_notes",
+    "description": "List markdown note files inside the authorized workspace mount.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subpath": { "type": "string", "description": "Optional workspace-relative folder." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "read_note",
+    "description": "Read a single UTF-8 markdown file from the authorized workspace mount.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "description": "Workspace-relative path to the markdown file." }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    }
+  }
+]

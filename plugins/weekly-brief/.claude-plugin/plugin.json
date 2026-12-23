@@ -1,0 +1,7 @@
+{
+  "name": "weekly-brief",
+  "version": "1.0.0",
+  "description": "Cowork-compatible sample plugin that summarizes workspace notes into a concise weekly brief.",
+  "author": "OpenCowork Contributors",
+  "permissions": ["workspace:read"]
+}

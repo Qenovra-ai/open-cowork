@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "workspace_notes": {
+      "command": "bwrap",
+      "args": ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--", "/bin/cat"],
+      "transport": "stdio",
+      "sandbox": "tier1_os_sandbox"
+    }
+  }
+}
