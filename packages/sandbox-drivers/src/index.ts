@@ -26,3 +26,7 @@ export {
   buildWindowsHCSProfile,
 } from "./microvm-config.ts";
 export type { MicroVMMountSpec } from "./microvm-config.ts";
+
+export { validateWindowsMountPath, windowsPathToWslPath } from "./windows-path.ts";
+export { WindowsWSL2Driver } from "./windows-driver.ts";
+export type { WindowsWSL2DriverOptions } from "./windows-driver.ts";

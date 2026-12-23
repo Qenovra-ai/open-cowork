@@ -1,19 +1,21 @@
 {
   "name": "open-cowork",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v1.0.1)",
+  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v1.1.0)",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "build:proxy": "cd packages/egress-proxy && go build -o bin/egress-proxy ./cmd/egress-proxy",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "build:broker": "cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked",
     "test:proxy": "cd packages/egress-proxy && go test -v -race ./...",
     "test:rust": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "test:redteam": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test tests/redteam/*.test.ts",
-    "test": "pnpm run build:proxy && pnpm run test:proxy && pnpm run test:rust && pnpm run test:redteam",
+    "test": "pnpm run build:proxy && pnpm run build:sidecar && pnpm run test:proxy && pnpm run test:rust && pnpm run test:redteam",
     "cli": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts",
     "init": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts init",
     "serve": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts serve",

@@ -2,6 +2,17 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `1.1.0` (2026-12-23)
+
+- **Windows Desktop Foundation & Zero-Flag Sidecar Packaging:**
+  - Added zero-dependency sidecar bundler (`scripts/build-sidecar.mjs`, `pnpm run build:sidecar`) using Node 22 built-in `module.stripTypeScriptTypes` to emit plain `.mjs` modules under `dist/sidecar/` runnable with NO `--experimental-strip-types` flag.
+  - Added cross-platform Windows NTFS path security guard (`packages/sandbox-drivers/src/windows-path.ts`) blocking UNC paths, device namespaces (`\\?\`, `\\.\`), NTFS Alternate Data Streams (`:`), DOS reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`), trailing dots/spaces, drive roots, Windows system subtrees, and `%USERPROFILE%` credential dirs.
+  - Added fail-closed `WindowsWSL2Driver` (`packages/sandbox-drivers/src/windows-driver.ts`) executing Linux `bubblewrap` inside a dedicated private WSL2 distro (`opencowork-sandbox`) without mounting `/mnt/c`.
+  - Upgraded `#![forbid(unsafe_code)]` Rust broker (`apps/desktop/src-tauri/src/lib.rs`) with Windows NTFS path guard, strict loopback `validate_sidecar_url()`, cross-platform `set_private_permissions()` (`0600`/`0700` on Unix, owner-only NTFS DACL via `icacls` on Windows), and `authorize_broker_request()`.
+  - Added compiled `opencowork-broker` / `opencowork-broker.exe` binary entrypoint (`apps/desktop/src-tauri/src/main.rs`) with `--self-check`, `--authorize`, `--validate-mount`, `--validate-win-mount`, `--serve-stdio`, and `--launch-sidecar`.
+  - Updated `tauri.conf.json` with Windows `msi` / `nsis` targets & WebView2 silent bootstrapper, and upgraded `.github/workflows/release.yml` to build Go proxy (`linux`/`darwin`/`windows` incl. `arm64`), zero-flag sidecar archives, and release `opencowork-broker` binaries across all 3 OSes.
+  - Added `tests/redteam/windows-stack.test.ts` (`WIN-01`–`WIN-03`) and new Rust unit tests.
+
 ## `1.0.1` (2026-12-23)
 
 - **Security Audit Remediation (`OCW-038`, `SEC-01`–`SEC-10`):**

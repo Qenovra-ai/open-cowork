@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { validateWindowsMountPath } from "./windows-path.ts";
 
 export type MountMode = "ro" | "rw" | "rw-no-delete";
 
@@ -50,6 +51,9 @@ const FORBIDDEN_HOME_SUBDIRS = [
 export function validateHostMountPath(rawPath: string): string {
   if (!rawPath || typeof rawPath !== "string" || rawPath.includes("\0")) {
     throw new Error("ERR_MOUNT_INVALID: mount path must be a non-empty string without null bytes.");
+  }
+  if (process.platform === "win32") {
+    validateWindowsMountPath(rawPath);
   }
   const canonical = realpathSync(resolve(rawPath));
   const home = realpathSync(homedir());

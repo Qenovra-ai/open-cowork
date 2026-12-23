@@ -1,10 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OpenCowork",
-  "version": "1.0.0-rc.1",
+  "version": "1.1.0",
   "identifier": "org.opencowork.desktop",
   "build": {
-    "frontendDist": "../../web"
+    "frontendDist": "../../web",
+    "beforeBuildCommand": "pnpm run build:sidecar"
   },
   "app": {
     "withGlobalTauri": false,
@@ -20,6 +21,22 @@
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis", "appimage", "dmg"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "wix": {
+        "language": "en-US"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }
