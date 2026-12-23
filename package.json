@@ -1,0 +1,20 @@
+{
+  "name": "open-cowork",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Open-source, model-agnostic, multi-key hardened AI coworker (v0.1.0-alpha MVP)",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build:proxy": "cd packages/egress-proxy && go build -o bin/egress-proxy ./cmd/egress-proxy",
+    "test:proxy": "cd packages/egress-proxy && go test -v -race ./...",
+    "test:redteam": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test tests/redteam/*.test.ts",
+    "test": "pnpm run build:proxy && pnpm run test:proxy && pnpm run test:redteam",
+    "cli": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts",
+    "doctor": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts doctor",
+    "sandbox:verify": "node --experimental-strip-types --no-warnings=ExperimentalWarning apps/cli/src/main.ts sandbox verify"
+  }
+}

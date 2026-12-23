@@ -1,0 +1,11 @@
+node_modules/
+packages/egress-proxy/bin/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.vault.enc
+.opencowork/
+.env
+.env.*
+!.env.example
+dist/
