@@ -178,3 +178,83 @@ func TestPX03_PathTraversalAndBinaryBuffer(t *testing.T) {
 		t.Fatalf("expected CA cache capped at 256, got %d", cacheLen)
 	}
 }
+
+func TestPX04_SSEStreamingPassthrough(t *testing.T) {
+	var seenAuth string
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		for _, chunk := range []string{"data: {\"delta\":\"hello \"}\n\n", "data: {\"delta\":\"world\"}\n\n"} {
+			_, _ = w.Write([]byte(chunk))
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer upstream.Close()
+
+	u, _ := url.Parse(upstream.URL)
+	host, port := splitHostPortDefault(u.Host, 443)
+	p, err := New(Policy{
+		AllowLoopbackUnsafe: true,
+		Rules: []Rule{{
+			ID:           "allow-sse",
+			Host:         host,
+			Ports:        []int{port},
+			AllowMethods: []string{"GET"},
+			PathPrefixes: []string{"/v1/"},
+			MITM:         true,
+			InjectHeaders: map[string]string{
+				"Authorization": "Bearer real-stream-key",
+			},
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("New proxy: %v", err)
+	}
+	p.transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+
+	proxySrv := httptest.NewServer(p)
+	defer proxySrv.Close()
+	proxyURL, _ := url.Parse(proxySrv.URL)
+
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(p.CA().CertPEM())
+	client := &http.Client{
+		Transport: &http.Transport{
+			Proxy:           http.ProxyURL(proxyURL),
+			TLSClientConfig: &tls.Config{RootCAs: pool},
+		},
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, upstream.URL+"/v1/stream", nil)
+	req.Header.Set("Authorization", "Bearer fake-attacker-key")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("SSE request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	if seenAuth != "Bearer real-stream-key" {
+		t.Fatalf("expected injected auth, got %q", seenAuth)
+	}
+	var body strings.Builder
+	buf := make([]byte, 128)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			body.Write(buf[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	if !strings.Contains(body.String(), "hello ") || !strings.Contains(body.String(), "world") {
+		t.Fatalf("unexpected SSE body: %q", body.String())
+	}
+}

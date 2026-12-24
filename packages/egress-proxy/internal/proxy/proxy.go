@@ -626,6 +626,36 @@ func (p *Proxy) forwardHTTP(w http.ResponseWriter, r *http.Request, sessionID, s
 		AuthInject: authInjected,
 	})
 
+	isSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	if isSSE {
+		if srw, ok := w.(*bufferedResponseWriter); ok {
+			srw.streamSSE(resp)
+			return
+		}
+		for k, vals := range resp.Header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(resp.StatusCode)
+		flusher, canFlush := w.(http.Flusher)
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+					return
+				}
+				if canFlush {
+					flusher.Flush()
+				}
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}
+
 	for k, vals := range resp.Header {
 		for _, v := range vals {
 			w.Header().Add(k, v)
@@ -642,6 +672,7 @@ type bufferedResponseWriter struct {
 	buf       bytes.Buffer
 	wrote     bool
 	truncated bool
+	streamed  bool
 }
 
 func newBufferedResponseWriter(conn net.Conn) *bufferedResponseWriter {
@@ -675,7 +706,57 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+func (b *bufferedResponseWriter) streamSSE(resp *http.Response) {
+	b.streamed = true
+	statusText := http.StatusText(resp.StatusCode)
+	if statusText == "" {
+		statusText = "Status"
+	}
+	var head bytes.Buffer
+	fmt.Fprintf(&head, "HTTP/1.1 %d %s\r\n", resp.StatusCode, statusText)
+	hdr := resp.Header.Clone()
+	hdr.Del("Content-Length")
+	hdr.Del("Transfer-Encoding")
+	hdr.Set("Transfer-Encoding", "chunked")
+	hdr.Set("Cache-Control", "no-cache")
+	hdr.Set("Connection", "close")
+	for k, vals := range hdr {
+		for _, v := range vals {
+			fmt.Fprintf(&head, "%s: %s\r\n", k, v)
+		}
+	}
+	head.WriteString("\r\n")
+	if _, err := b.conn.Write(head.Bytes()); err != nil {
+		return
+	}
+	buf := make([]byte, 4096)
+	var total int64
+	for total < maxProxyBodyBytes {
+		_ = b.conn.SetDeadline(time.Now().Add(60 * time.Second))
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			total += int64(n)
+			if _, wErr := fmt.Fprintf(b.conn, "%x\r\n", n); wErr != nil {
+				return
+			}
+			if _, wErr := b.conn.Write(buf[:n]); wErr != nil {
+				return
+			}
+			if _, wErr := io.WriteString(b.conn, "\r\n"); wErr != nil {
+				return
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	_, _ = io.WriteString(b.conn, "0\r\n\r\n")
+}
+
 func (b *bufferedResponseWriter) flush() {
+	if b.streamed {
+		return
+	}
 	body := b.buf.Bytes()
 	statusText := http.StatusText(b.code)
 	if statusText == "" {

@@ -25,10 +25,17 @@ export interface LLMPoolConfig {
   readonly failureThreshold?: number;
 }
 
+export interface MessageAttachment {
+  readonly kind: "image" | "document";
+  readonly mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "application/pdf";
+  readonly base64Data: string;
+}
+
 export interface ChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string;
   readonly toolCallId?: string;
+  readonly attachments?: readonly MessageAttachment[];
 }
 
 export interface ToolDefinition {
@@ -50,6 +57,8 @@ export interface CompletionRequest {
   readonly tools?: readonly ToolDefinition[];
   readonly maxTokens?: number;
   readonly temperature?: number;
+  readonly cacheSystemPrompt?: boolean;
+  readonly signal?: AbortSignal;
 }
 
 export interface CompletionResponse {
@@ -351,17 +360,136 @@ export class MultiKeyLLMRouter {
     );
   }
 
+  async completeStream(
+    req: CompletionRequest,
+    onDelta: (delta: string) => void,
+  ): Promise<CompletionResponse> {
+    const pool = this.pools.get(req.pool);
+    if (!pool) {
+      throw new Error(`ERR_POOL_NOT_FOUND: LLM pool "${req.pool}" is not configured.`);
+    }
+    const vk = this.checkAndReserveVirtualKey(req.virtualKey);
+    const candidates = this.orderCandidates(pool);
+    if (candidates.length === 0) {
+      throw new Error(`ERR_POOL_EXHAUSTED: no healthy keys available in pool "${req.pool}".`);
+    }
+
+    let attempts = 0;
+    const errors: string[] = [];
+    for (const key of candidates) {
+      if (req.signal?.aborted) {
+        throw new Error("ERR_CANCELLED: completion aborted by caller.");
+      }
+      attempts += 1;
+      let secret: string;
+      try {
+        secret = this.vault.resolve(key.secretRef);
+      } catch (err) {
+        this.recordFailure(pool, key.id, 401, (err as Error).message);
+        errors.push(`${key.id}: missing secret`);
+        continue;
+      }
+      try {
+        const result =
+          key.provider === "anthropic"
+            ? await this.callAnthropic(key, secret, req, onDelta)
+            : await this.callOpenAICompat(key, secret, req, onDelta);
+        const cost = estimateCost(key, result.inputTokens, result.outputTokens);
+        this.recordSuccess(key.id, cost);
+        if (vk) {
+          vk.usedSteps += 1;
+          vk.spentUsd += cost;
+        }
+        return {
+          keyAlias: key.id,
+          provider: key.provider,
+          model: key.model,
+          text: result.text,
+          toolCalls: result.toolCalls,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          estimatedCostUsd: cost,
+          attempts,
+        };
+      } catch (err) {
+        if (req.signal?.aborted || (err as Error).name === "AbortError") {
+          throw new Error("ERR_CANCELLED: completion aborted by caller.");
+        }
+        const status = (err as { status?: number }).status ?? 500;
+        const msg = this.vault.scrubber.scrub((err as Error).message);
+        this.recordFailure(pool, key.id, status, msg);
+        errors.push(`${key.id} (HTTP ${status}): ${msg}`);
+        if (status === 429 || status === 401 || status === 402 || status >= 500) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new Error(
+      `ERR_ALL_KEYS_FAILED: pool "${req.pool}" exhausted after ${attempts} attempt(s): ${errors.join(" | ")}`,
+    );
+  }
+
+  private async readSseLines(
+    res: Response,
+    onEvent: (eventName: string, dataJson: string) => void,
+  ): Promise<void> {
+    if (!res.body) return;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let currentEvent = "message";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const line = buffer.slice(0, nl).replace(/\r$/, "");
+        buffer = buffer.slice(nl + 1);
+        if (line.startsWith("event:")) {
+          currentEvent = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          const payload = line.slice(5).trim();
+          if (payload && payload !== "[DONE]") {
+            onEvent(currentEvent, payload);
+          }
+        } else if (line === "") {
+          currentEvent = "message";
+        }
+        nl = buffer.indexOf("\n");
+      }
+    }
+  }
+
   private async callOpenAICompat(
     key: LLMKeyConfig,
     secret: string,
     req: CompletionRequest,
+    onDelta?: (delta: string) => void,
   ): Promise<{ text: string; toolCalls: ToolCallRequest[]; inputTokens: number; outputTokens: number }> {
     const url = `${key.baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
+    const wantStream = Boolean(onDelta);
     const body: Record<string, unknown> = {
       model: key.model,
-      messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: req.messages.map((m) => {
+        if (!m.attachments || m.attachments.length === 0) {
+          return { role: m.role, content: m.content };
+        }
+        return {
+          role: m.role,
+          content: [
+            { type: "text", text: m.content },
+            ...m.attachments.map((att) => ({
+              type: "image_url",
+              image_url: { url: `data:${att.mimeType};base64,${att.base64Data}` },
+            })),
+          ],
+        };
+      }),
       max_tokens: req.maxTokens ?? 1024,
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+      ...(wantStream ? { stream: true } : {}),
     };
     if (req.tools && req.tools.length > 0) {
       body.tools = req.tools.map((t) => ({
@@ -381,6 +509,7 @@ export class MultiKeyLLMRouter {
         Authorization: `Bearer ${secret}`,
       },
       body: JSON.stringify(body),
+      ...(req.signal ? { signal: req.signal } : {}),
     });
 
     if (!res.ok) {
@@ -388,6 +517,55 @@ export class MultiKeyLLMRouter {
       const err = new Error(`Upstream error: ${text.slice(0, 200)}`) as Error & { status?: number };
       err.status = res.status;
       throw err;
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (wantStream && contentType.includes("text/event-stream")) {
+      let fullText = "";
+      const tcMap = new Map<number, { id: string; name: string; args: string }>();
+      let inputTokens = 0;
+      let outputTokens = 0;
+      await this.readSseLines(res, (_ev, data) => {
+        try {
+          const chunk = JSON.parse(data) as {
+            choices?: Array<{
+              delta?: {
+                content?: string;
+                tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+              };
+            }>;
+            usage?: { prompt_tokens?: number; completion_tokens?: number };
+          };
+          const delta = chunk.choices?.[0]?.delta;
+          if (delta?.content) {
+            fullText += delta.content;
+            onDelta!(delta.content);
+          }
+          for (const tc of delta?.tool_calls ?? []) {
+            const idx = tc.index ?? 0;
+            const entry = tcMap.get(idx) ?? { id: tc.id ?? `call_${idx}`, name: "", args: "" };
+            if (tc.id) entry.id = tc.id;
+            if (tc.function?.name) entry.name += tc.function.name;
+            if (tc.function?.arguments) entry.args += tc.function.arguments;
+            tcMap.set(idx, entry);
+          }
+          if (chunk.usage?.prompt_tokens) inputTokens = chunk.usage.prompt_tokens;
+          if (chunk.usage?.completion_tokens) outputTokens = chunk.usage.completion_tokens;
+        } catch {
+          // Ignore malformed keepalive chunk
+        }
+      });
+      const toolCalls: ToolCallRequest[] = [...tcMap.values()].map((tc) => ({
+        id: tc.id,
+        name: tc.name,
+        args: tc.args ? (JSON.parse(tc.args) as Record<string, unknown>) : {},
+      }));
+      return {
+        text: fullText,
+        toolCalls,
+        inputTokens: inputTokens || Math.ceil(req.messages.map((m) => m.content).join("").length / 4),
+        outputTokens: outputTokens || Math.ceil(fullText.length / 4),
+      };
     }
 
     const json = (await res.json()) as {
@@ -400,13 +578,15 @@ export class MultiKeyLLMRouter {
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const msg = json.choices?.[0]?.message;
+    const text = msg?.content ?? "";
+    if (onDelta && text) onDelta(text);
     const toolCalls: ToolCallRequest[] = (msg?.tool_calls ?? []).map((tc, i) => ({
       id: tc.id ?? `call_${i}`,
       name: tc.function?.name ?? "",
       args: tc.function?.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {},
     }));
     return {
-      text: msg?.content ?? "",
+      text,
       toolCalls,
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
@@ -417,23 +597,47 @@ export class MultiKeyLLMRouter {
     key: LLMKeyConfig,
     secret: string,
     req: CompletionRequest,
+    onDelta?: (delta: string) => void,
   ): Promise<{ text: string; toolCalls: ToolCallRequest[]; inputTokens: number; outputTokens: number }> {
     const url = `${key.baseUrl.replace(/\/$/, "")}/v1/messages`;
+    const wantStream = Boolean(onDelta);
     const systemText = req.messages
       .filter((m) => m.role === "system")
       .map((m) => m.content)
       .join("\n\n");
     const nonSystem = req.messages
       .filter((m) => m.role !== "system")
-      .map((m) => ({
-        role: m.role === "tool" ? "user" : m.role,
-        content: m.content,
-      }));
+      .map((m) => {
+        const role = m.role === "tool" ? "user" : m.role;
+        if (!m.attachments || m.attachments.length === 0) {
+          return { role, content: m.content };
+        }
+        return {
+          role,
+          content: [
+            ...m.attachments.map((att) => ({
+              type: att.kind === "document" ? "document" : "image",
+              source: {
+                type: "base64",
+                media_type: att.mimeType,
+                data: att.base64Data,
+              },
+            })),
+            { type: "text", text: m.content },
+          ],
+        };
+      });
+    const systemField = systemText
+      ? req.cacheSystemPrompt
+        ? [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }]
+        : systemText
+      : undefined;
     const body: Record<string, unknown> = {
       model: key.model,
       max_tokens: req.maxTokens ?? 1024,
-      ...(systemText ? { system: systemText } : {}),
+      ...(systemField ? { system: systemField } : {}),
       messages: nonSystem,
+      ...(wantStream ? { stream: true } : {}),
     };
     if (req.tools && req.tools.length > 0) {
       body.tools = req.tools.map((t) => ({
@@ -451,6 +655,7 @@ export class MultiKeyLLMRouter {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify(body),
+      ...(req.signal ? { signal: req.signal } : {}),
     });
 
     if (!res.ok) {
@@ -458,6 +663,53 @@ export class MultiKeyLLMRouter {
       const err = new Error(`Upstream error: ${text.slice(0, 200)}`) as Error & { status?: number };
       err.status = res.status;
       throw err;
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (wantStream && contentType.includes("text/event-stream")) {
+      let fullText = "";
+      let inputTokens = 0;
+      let outputTokens = 0;
+      const toolMap = new Map<number, { id: string; name: string; json: string }>();
+      await this.readSseLines(res, (ev, data) => {
+        try {
+          const obj = JSON.parse(data) as {
+            type?: string;
+            index?: number;
+            message?: { usage?: { input_tokens?: number } };
+            usage?: { output_tokens?: number };
+            content_block?: { type?: string; id?: string; name?: string };
+            delta?: { type?: string; text?: string; partial_json?: string };
+          };
+          if (ev === "message_start" && obj.message?.usage?.input_tokens) {
+            inputTokens = obj.message.usage.input_tokens;
+          } else if (ev === "message_delta" && obj.usage?.output_tokens) {
+            outputTokens = obj.usage.output_tokens;
+          } else if (ev === "content_block_start" && obj.content_block?.type === "tool_use") {
+            toolMap.set(obj.index ?? 0, {
+              id: obj.content_block.id ?? `tool_${obj.index ?? 0}`,
+              name: obj.content_block.name ?? "",
+              json: "",
+            });
+          } else if (ev === "content_block_delta") {
+            if (obj.delta?.type === "text_delta" && obj.delta.text) {
+              fullText += obj.delta.text;
+              onDelta!(obj.delta.text);
+            } else if (obj.delta?.type === "input_json_delta" && obj.delta.partial_json) {
+              const entry = toolMap.get(obj.index ?? 0);
+              if (entry) entry.json += obj.delta.partial_json;
+            }
+          }
+        } catch {
+          // Ignore keepalive / malformed chunk
+        }
+      });
+      const toolCalls: ToolCallRequest[] = [...toolMap.values()].map((t) => ({
+        id: t.id,
+        name: t.name,
+        args: t.json ? (JSON.parse(t.json) as Record<string, unknown>) : {},
+      }));
+      return { text: fullText, toolCalls, inputTokens, outputTokens };
     }
 
     const json = (await res.json()) as {
@@ -469,6 +721,7 @@ export class MultiKeyLLMRouter {
       .filter((b) => b.type === "text")
       .map((b) => b.text ?? "")
       .join("");
+    if (onDelta && text) onDelta(text);
     const toolCalls: ToolCallRequest[] = blocks
       .filter((b) => b.type === "tool_use")
       .map((b, i) => ({

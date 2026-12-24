@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>OpenCowork v1.0.1 — Control Plane</title>
+  <title>OpenCowork v2.0.0 — Control Plane</title>
   <style>
     :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
     * { box-sizing:border-box; }
@@ -28,6 +28,7 @@
     .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .list { display:flex; flex-direction:column; gap:6px; font-size:13px; }
     .item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:#0d1117; }
+    .approval-card { padding:12px; border-radius:8px; border:1px solid rgba(210,153,34,.55); background:rgba(210,153,34,.08); display:flex; flex-direction:column; gap:8px; }
     pre { margin:0; padding:10px; background:#0b0f14; border:1px solid var(--border); border-radius:6px; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; overflow:auto; max-height:170px; color:#c9d1d9; }
     iframe { width:100%; height:140px; border:1px solid var(--border); border-radius:6px; background:#fff; }
     .muted { color:var(--muted); font-size:12px; }
@@ -36,8 +37,8 @@
 <body>
   <header>
     <div>
-      <h1>OpenCowork Control Plane <span class="badge ok">v1.0.1</span></h1>
-      <div class="muted">Zero-root-mount sandbox · Host capability proxy · Multi-key router · Ephemeral browser · Sandboxed Office/PDF</div>
+      <h1>OpenCowork Control Plane <span class="badge ok">v2.0.0</span></h1>
+      <div class="muted">Zero-root-mount sandbox · Host capability proxy (SSE) · 13 built-in tools · Ephemeral browser · Styled Office/PDF</div>
     </div>
     <div class="row">
       <input id="token" type="password" placeholder="Bearer token (ocw_srv_...)" aria-label="Bearer token" style="width:240px" />
@@ -46,6 +47,37 @@
   </header>
 
   <main>
+    <section class="wide">
+      <h2>
+        <span>Live Cowork Task Workspace (OODA + Approvals + Cancel)</span>
+        <div class="row">
+          <select id="taskMode" aria-label="Task policy mode" style="width:auto">
+            <option value="ask">ask</option>
+            <option value="auto-safe">auto-safe</option>
+            <option value="read-only">read-only</option>
+            <option value="unattended">unattended</option>
+          </select>
+          <label class="muted" style="display:flex;align-items:center;gap:4px"><input id="taskReqApr" type="checkbox" checked style="width:auto"/>Write step</label>
+          <button id="taskRunBtn">Run Task</button>
+          <button id="taskCancelBtn" class="danger" disabled>Cancel</button>
+        </div>
+      </h2>
+      <input id="taskPrompt" value="Summarize Q4 notes into workspace-brief.md with executive highlights" aria-label="Task prompt" />
+      <div id="approvalSlot"></div>
+      <div id="taskTimeline" class="list"><div class="muted">Submit a task to stream OODA state transitions, prompt-injection screening, and plain-English approval cards.</div></div>
+    </section>
+
+    <section>
+      <h2><span>13-Tool Registry (OCW-020)</span><button id="toolsBtn" class="secondary">Load Tools</button></h2>
+      <div id="toolsList" class="list" style="max-height:200px;overflow:auto"><div class="muted">Click Load Tools to inspect schemas &amp; risk scores.</div></div>
+    </section>
+
+    <section>
+      <h2><span>Cron Trigger Schedule Preview</span><button id="cronBtn" class="secondary">Next Runs</button></h2>
+      <input id="cronExpr" value="0 9 * * 1-5" aria-label="Cron expression" />
+      <pre id="cronOut">5-field UTC cron (e.g. "0 9 * * 1-5" = weekdays 09:00 UTC).</pre>
+    </section>
+
     <section>
       <h2><span>System Health &amp; Parity</span><button id="healthBtn" class="secondary">Refresh</button></h2>
       <div id="healthList" class="list"><div class="muted">Enter bearer token and click Connect.</div></div>
@@ -270,7 +302,82 @@ Read markdown files in the mounted workspace and draft a concise status update.<
       }
     });
 
-    $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions()]).catch(e => alert(e.message));
+    let activeTaskId = null;
+    let activeApprovalId = null;
+
+    function renderTask(data) {
+      activeTaskId = data.id || activeTaskId;
+      $("taskCancelBtn").disabled = !activeTaskId || data.state === "completed" || data.state === "failed" || data.state === "cancelled";
+      if (data.pendingApproval) {
+        activeApprovalId = data.pendingApproval.approvalId;
+        $("approvalSlot").innerHTML = `<div class="approval-card">
+          <div><strong>Approval Required</strong> <span class="badge warn">RISK ${esc(data.pendingApproval.riskScore)}/100</span></div>
+          <div>${esc(data.pendingApproval.plainEnglishSummary)}</div>
+          <div class="row">
+            <button id="aprYesBtn">Approve Action</button>
+            <button id="aprNoBtn" class="danger">Deny Action</button>
+          </div>
+        </div>`;
+        $("aprYesBtn").onclick = () => decideTask(true).catch(e => alert(e.message));
+        $("aprNoBtn").onclick = () => decideTask(false).catch(e => alert(e.message));
+      } else {
+        activeApprovalId = null;
+        $("approvalSlot").innerHTML = "";
+      }
+      const tl = data.timeline || [];
+      $("taskTimeline").innerHTML = tl.map(ev =>
+        `<div class="item"><span><strong>${esc(ev.type)}</strong> — ${esc(ev.detail)}</span><span class="badge ${esc(data.state === "failed" ? "bad" : data.state === "awaiting_approval" ? "warn" : "ok")}">${esc(data.state)}</span></div>`
+      ).join("");
+    }
+
+    async function runTask() {
+      const { data } = await api("/api/tasks/run", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: $("taskPrompt").value,
+          mode: $("taskMode").value,
+          requiresApproval: $("taskReqApr").checked,
+        }),
+      });
+      renderTask(data);
+    }
+
+    async function decideTask(approved) {
+      if (!activeTaskId || !activeApprovalId) return;
+      const { data } = await api(`/api/tasks/${encodeURIComponent(activeTaskId)}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ approvalId: activeApprovalId, approved }),
+      });
+      renderTask(data);
+      loadSessions().catch(() => {});
+    }
+
+    async function cancelTask() {
+      if (!activeTaskId) return;
+      const { data } = await api(`/api/tasks/${encodeURIComponent(activeTaskId)}/cancel`, { method: "POST" });
+      renderTask(data);
+    }
+
+    async function loadTools() {
+      const { data } = await api("/api/tools");
+      $("toolsList").innerHTML = data.tools.map(t =>
+        `<div class="item"><span><strong>${esc(t.name)}</strong> <span class="muted">${esc(t.description)}</span></span><span class="badge ${t.riskScore >= 70 ? "bad" : t.riskScore >= 45 ? "warn" : "ok"}">R${esc(t.riskScore)}</span></div>`
+      ).join("");
+    }
+
+    async function previewCron() {
+      const { data } = await api("/api/triggers/cron/test", {
+        method: "POST",
+        body: JSON.stringify({ expression: $("cronExpr").value, count: 5 }),
+      });
+      $("cronOut").textContent = `Schedule: ${data.expression}\n` + data.nextRunsUtc.join("\n");
+    }
+
+    $("taskRunBtn").onclick = () => runTask().catch(e => alert(e.message));
+    $("taskCancelBtn").onclick = () => cancelTask().catch(e => alert(e.message));
+    $("toolsBtn").onclick = () => loadTools().catch(e => alert(e.message));
+    $("cronBtn").onclick = () => previewCron().catch(e => alert(e.message));
+    $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions(), loadTools()]).catch(e => alert(e.message));
     $("healthBtn").onclick = () => loadHealth().catch(e => alert(e.message));
     $("verifyBtn").onclick = () => runVerify().catch(e => alert(e.message));
     $("piBtn").onclick = () => assessPi().catch(e => alert(e.message));

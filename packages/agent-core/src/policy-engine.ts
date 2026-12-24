@@ -37,8 +37,12 @@ const MANDATORY_HUMAN_GATES = new Set(["delete_file", "memory_propose", "compute
 
 export function computeToolRiskScore(toolName: string): number {
   if (READ_ONLY_TOOLS.has(toolName)) return 10;
+  if (toolName === "create_artifact") return 30;
+  if (toolName === "generate_office") return 40;
   if (toolName === "write_file" || toolName === "edit_file") return 45;
+  if (toolName === "browser_snapshot") return 50;
   if (toolName === "web_fetch") return 55;
+  if (toolName === "spawn_subagent") return 60;
   if (toolName === "exec_bash") return 70;
   if (toolName === "memory_propose") return 80;
   if (toolName === "delete_file") return 85;
@@ -64,6 +68,14 @@ export function describeActionPlainEnglish(
       return `Update persistent instructions/memory file "${String(args.path ?? "")}" (reason: ${String(args.reason ?? "unspecified")}).`;
     case "web_fetch":
       return `Request the web page "${String(args.url ?? "")}" through the restricted proxy.`;
+    case "create_artifact":
+      return `Create a sandboxed HTML preview "${String(args.filename ?? "artifact.html")}" (network disabled).`;
+    case "generate_office":
+      return `Generate a ${String(args.format ?? "docx").toUpperCase()} file "${String(args.filename ?? "")}" inside the isolated sandbox.`;
+    case "browser_snapshot":
+      return `Open "${String(args.url ?? "")}" in a disposable Chrome profile and read its visible content.`;
+    case "spawn_subagent":
+      return `Delegate a read-only sub-task: "${String(args.task ?? "").slice(0, 80)}".`;
     case "exec_bash":
       return `Run the sandboxed program "${String(args.command ?? "")}" inside your isolated workspace.`;
     case "computer_use":

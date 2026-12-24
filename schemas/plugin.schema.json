@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opencowork.org/schemas/plugin.schema.json",
+  "title": "OpenCowork Plugin Manifest",
+  "type": "object",
+  "required": ["name", "version", "description", "author", "permissions"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[A-Za-z0-9.-]+)?$" },
+    "description": { "type": "string", "minLength": 5, "maxLength": 400 },
+    "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["workspace:read", "workspace:write", "network:allowlist", "browser:ephemeral", "office:generate"]
+      }
+    }
+  }
+}

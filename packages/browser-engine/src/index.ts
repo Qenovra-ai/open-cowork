@@ -324,6 +324,7 @@ export async function snapshotUrlEphemeral(
 
     const expr = `(() => {
       const title = document.title || "";
+      const finalUrl = String(window.location && window.location.href || "");
       const bodyText = (document.body ? document.body.innerText : "").slice(0, ${maxTextChars});
       const els = [...document.querySelectorAll("a,button,input,select,textarea,[role]")]
         .slice(0, 40)
@@ -333,7 +334,7 @@ export async function snapshotUrlEphemeral(
           label: (el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("name") || "").trim().slice(0, 80),
           href: el.tagName.toLowerCase() === "a" ? (el.getAttribute("href") || "") : undefined
         }));
-      return JSON.stringify({ title, bodyText, els, htmlHead: document.documentElement ? document.documentElement.outerHTML.slice(0, 8000) : "" });
+      return JSON.stringify({ finalUrl, title, bodyText, els, htmlHead: document.documentElement ? document.documentElement.outerHTML.slice(0, 8000) : "" });
     })()`;
 
     const evalRes = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
@@ -342,11 +343,19 @@ export async function snapshotUrlEphemeral(
       throw new Error("ERR_BROWSER_EVAL: empty page evaluation result.");
     }
     const page = JSON.parse(rawVal) as {
+      finalUrl?: string;
       title: string;
       bodyText: string;
       els: Array<{ tag: string; role: string; label: string; href?: string }>;
       htmlHead: string;
     };
+
+    // Re-validate final landed URL to defend against redirect-based SSRF (302 -> metadata).
+    if (page.finalUrl && page.finalUrl !== "about:blank") {
+      await validateBrowserTargetUrl(page.finalUrl, {
+        allowLoopbackUnsafe: Boolean(opts.allowLoopbackUnsafe),
+      });
+    }
 
     const captcha = detectCaptchaChallenge(`${page.title}\n${page.bodyText}\n${page.htmlHead}`);
 

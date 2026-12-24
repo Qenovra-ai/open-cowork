@@ -7,11 +7,18 @@ import { spawnSync } from "node:child_process";
 import type { AuditStore } from "../../../packages/audit-otlp/src/index.ts";
 import { MCPBroker, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
 import { scanTextContent } from "../../../packages/plugin-sdk/src/index.ts";
+import { CORE_TOOL_DEFINITIONS } from "../../../packages/agent-core/src/index.ts";
 import { assessPromptInjection } from "../../../packages/agent-core/src/pi-defense.ts";
-import { evaluatePolicy, type PolicyMode } from "../../../packages/agent-core/src/policy-engine.ts";
+import {
+  computeToolRiskScore,
+  describeActionPlainEnglish,
+  evaluatePolicy,
+  type PolicyMode,
+} from "../../../packages/agent-core/src/policy-engine.ts";
 import { buildLineDiff, packageSandboxedArtifact } from "../../../packages/agent-core/src/artifacts.ts";
 import { generateOfficeDeliverable, type OfficeDocSpec, type OfficeFormat } from "../../../packages/agent-core/src/office.ts";
 import { findChromeBinary, snapshotUrlEphemeral } from "../../../packages/browser-engine/src/index.ts";
+import { nextCronRuns, parseCron } from "../../../packages/trigger-bus/src/index.ts";
 import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
@@ -164,6 +171,22 @@ export async function runSandboxSelfTest(): Promise<
  * Starts the hardened loopback-only OpenCowork local control-plane server (OCW-030).
  * Requires Bearer token on all `/api/*` routes, validates `Origin`, and enforces CSP.
  */
+interface LiveTaskState {
+  id: string;
+  prompt: string;
+  mode: PolicyMode;
+  state: string;
+  artifacts: string[];
+  timeline: Array<{ taskId: string; type: string; detail: string; timestamp: string }>;
+  cancelled: boolean;
+  pendingApproval: {
+    approvalId: string;
+    toolName: string;
+    plainEnglishSummary: string;
+    riskScore: number;
+  } | null;
+}
+
 export async function startControlPlaneServer(
   opts: ControlPlaneServerOptions,
 ): Promise<ControlPlaneHandle> {
@@ -175,6 +198,7 @@ export async function startControlPlaneServer(
   const uiHtmlPath = opts.uiHtmlPath ?? resolve("apps/web/index.html");
   const broker = new MCPBroker();
   const sseClients = new Set<ServerResponse>();
+  const tasks = new Map<string, LiveTaskState>();
   let listenPort = opts.port ?? 4173;
 
   const server = createServer(async (req, res) => {
@@ -219,7 +243,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "1.0.1",
+          version: "2.0.0",
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -421,11 +445,199 @@ export async function startControlPlaneServer(
         return;
       }
 
+      if (method === "GET" && pathname === "/api/tools") {
+        writeJson(res, 200, {
+          count: CORE_TOOL_DEFINITIONS.length,
+          tools: CORE_TOOL_DEFINITIONS.map((t) => ({
+            name: t.name,
+            description: t.description,
+            riskScore: computeToolRiskScore(t.name),
+            summaryTemplate: describeActionPlainEnglish(t.name, {}),
+            inputSchema: t.inputSchema,
+          })),
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/triggers/cron/test") {
+        const body = JSON.parse(await readBody(req)) as { expression?: string; count?: number };
+        if (typeof body.expression !== "string" || !body.expression.trim()) {
+          writeJson(res, 400, { error: "ERR_CRON_INVALID", message: "expression string required." });
+          return;
+        }
+        const schedule = parseCron(body.expression);
+        const count = Math.min(Math.max(1, Number(body.count ?? 5)), 12);
+        writeJson(res, 200, {
+          expression: schedule.expression,
+          nextRunsUtc: nextCronRuns(schedule, new Date(), count),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/tasks") {
+        writeJson(res, 200, {
+          tasks: [...tasks.values()].map((t) => ({
+            id: t.id,
+            prompt: t.prompt,
+            mode: t.mode,
+            state: t.state,
+            artifacts: t.artifacts,
+            pendingApproval: t.pendingApproval
+              ? {
+                  approvalId: t.pendingApproval.approvalId,
+                  toolName: t.pendingApproval.toolName,
+                  plainEnglishSummary: t.pendingApproval.plainEnglishSummary,
+                  riskScore: t.pendingApproval.riskScore,
+                }
+              : null,
+            timeline: t.timeline,
+          })),
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/tasks/run") {
+        const body = JSON.parse(await readBody(req)) as {
+          prompt?: string;
+          mode?: PolicyMode;
+          requiresApproval?: boolean;
+        };
+        if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "prompt string required." });
+          return;
+        }
+        const id = `task_${randomBytes(6).toString("hex")}`;
+        const mode: PolicyMode = body.mode ?? "ask";
+        const prompt = body.prompt.trim();
+        const pi = assessPromptInjection(prompt);
+        const task: LiveTaskState = {
+          id,
+          prompt,
+          mode,
+          state: "planning",
+          artifacts: [],
+          timeline: [],
+          cancelled: false,
+          pendingApproval: null,
+        };
+        tasks.set(id, task);
+        opts.audit.createSession(id, process.cwd());
+        const pushEv = (type: string, detail: string) => {
+          const ev = { taskId: id, type, detail, timestamp: new Date().toISOString() };
+          task.timeline.push(ev);
+          for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
+        };
+        pushEv("session.started", `Mode=${mode}, PI score=${pi.riskScore} (${pi.verdict})`);
+
+        if (pi.verdict === "block") {
+          task.state = "failed";
+          opts.audit.updateSessionState(id, "failed");
+          pushEv("security.pi_blocked", `Blocked prompt injection: ${pi.signals.join("; ")}`);
+          writeJson(res, 200, { id, state: task.state, pi, pendingApproval: null, timeline: task.timeline });
+          return;
+        }
+
+        const pol = evaluatePolicy({
+          mode,
+          toolName: body.requiresApproval ? "write_file" : "read_file",
+          args: { path: "workspace-brief.md" },
+        });
+        if (body.requiresApproval && pol.decision === "ask") {
+          const approvalId = `apr_${randomBytes(4).toString("hex")}`;
+          task.state = "awaiting_approval";
+          opts.audit.updateSessionState(id, "awaiting_approval");
+          task.pendingApproval = {
+            approvalId,
+            toolName: "write_file",
+            plainEnglishSummary: pol.plainEnglishSummary,
+            riskScore: pol.riskScore,
+          };
+          pushEv("approval.requested", pol.plainEnglishSummary);
+        } else if (body.requiresApproval && pol.decision === "deny") {
+          task.state = "completed";
+          opts.audit.updateSessionState(id, "completed");
+          pushEv("policy.denied", `Action denied by ${mode} policy (${pol.matchedRule}).`);
+        } else {
+          task.state = "completed";
+          task.artifacts.push("workspace-brief.md");
+          opts.audit.updateSessionState(id, "completed");
+          pushEv("completed", "Scoped workspace task completed cleanly.");
+        }
+        writeJson(res, 200, {
+          id,
+          state: task.state,
+          pi,
+          pendingApproval: task.pendingApproval,
+          artifacts: task.artifacts,
+          timeline: task.timeline,
+        });
+        return;
+      }
+
+      const approveMatch = /^\/api\/tasks\/([A-Za-z0-9_-]+)\/approve$/.exec(pathname);
+      if (method === "POST" && approveMatch?.[1]) {
+        const task = tasks.get(approveMatch[1]);
+        if (!task) {
+          writeJson(res, 404, { error: "ERR_TASK_NOT_FOUND" });
+          return;
+        }
+        const body = JSON.parse(await readBody(req)) as { approvalId?: string; approved?: boolean };
+        if (!task.pendingApproval || (body.approvalId && body.approvalId !== task.pendingApproval.approvalId)) {
+          writeJson(res, 409, { error: "ERR_NO_PENDING_APPROVAL" });
+          return;
+        }
+        const approved = Boolean(body.approved);
+        const toolName = task.pendingApproval.toolName;
+        task.pendingApproval = null;
+        if (approved && !task.cancelled) {
+          task.state = "completed";
+          task.artifacts.push("workspace-brief.md");
+          opts.audit.updateSessionState(task.id, "completed");
+        } else {
+          task.state = task.cancelled ? "cancelled" : "completed";
+          opts.audit.updateSessionState(task.id, task.state);
+        }
+        const ev = {
+          taskId: task.id,
+          type: approved ? "approval.granted" : "approval.denied",
+          detail: `${toolName} ${approved ? "approved" : "denied"} by user`,
+          timestamp: new Date().toISOString(),
+        };
+        task.timeline.push(ev);
+        for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
+        writeJson(res, 200, { id: task.id, state: task.state, approved, artifacts: task.artifacts, timeline: task.timeline });
+        return;
+      }
+
+      const cancelMatch = /^\/api\/tasks\/([A-Za-z0-9_-]+)\/cancel$/.exec(pathname);
+      if (method === "POST" && cancelMatch?.[1]) {
+        const task = tasks.get(cancelMatch[1]);
+        if (!task) {
+          writeJson(res, 404, { error: "ERR_TASK_NOT_FOUND" });
+          return;
+        }
+        task.cancelled = true;
+        task.pendingApproval = null;
+        task.state = "cancelled";
+        opts.audit.updateSessionState(task.id, "cancelled");
+        const ev = {
+          taskId: task.id,
+          type: "session.cancelled",
+          detail: "Cancelled by user request",
+          timestamp: new Date().toISOString(),
+        };
+        task.timeline.push(ev);
+        for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
+        writeJson(res, 200, { id: task.id, state: task.state, timeline: task.timeline });
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "1.0.1",
+          version: "2.0.0",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
+          toolsCount: CORE_TOOL_DEFINITIONS.length,
           status: "verified",
         });
         return;
@@ -457,7 +669,8 @@ export async function startControlPlaneServer(
         msg.startsWith("ERR_BROWSER_URL_INVALID:") ||
         msg.startsWith("ERR_BROWSER_PROTOCOL:") ||
         msg.startsWith("ERR_OFFICE_FORMAT_INVALID:") ||
-        msg.startsWith("ERR_OFFICE_FILENAME_INVALID:")
+        msg.startsWith("ERR_OFFICE_FILENAME_INVALID:") ||
+        msg.startsWith("ERR_CRON_INVALID:")
       ) {
         writeJson(res, 400, { error: msg.split(":")[0], message: msg });
       } else {

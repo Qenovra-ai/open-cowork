@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { watch as fsWatch } from "node:fs";
 
 /**
  * Event-Driven Trigger Bus (OCW-023 / THREAT-05).
@@ -186,5 +187,62 @@ export function buildUnattendedCeiling(maxUsd = 0.5, maxSteps = 10): UnattendedP
     allowComputerUse: false,
     maxUsdPerRun: Math.max(0.01, Math.min(maxUsd, 5.0)),
     maxStepsPerRun: Math.max(1, Math.min(maxSteps, 30)),
+  };
+}
+
+/** Computes the next N UTC matching timestamps for a cron schedule (UI preview helper). */
+export function nextCronRuns(schedule: CronSchedule, fromDate = new Date(), count = 5): string[] {
+  const out: string[] = [];
+  const cursor = new Date(fromDate.getTime());
+  cursor.setUTCSeconds(0, 0);
+  cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
+  // Bound search window to 366 days of minutes
+  for (let i = 0; i < 366 * 24 * 60 && out.length < count; i++) {
+    if (matchesCron(schedule, cursor)) {
+      out.push(cursor.toISOString());
+    }
+    cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
+  }
+  return out;
+}
+
+export interface FileTriggerEvent {
+  readonly eventType: string;
+  readonly filename: string;
+  readonly timestamp: string;
+}
+
+/**
+ * Debounced workspace `fs.watch` trigger (OCW-023).
+ * Ignores `.git` and `node_modules` noise and invokes `onEvent` cleanly.
+ */
+export function watchWorkspaceTrigger(
+  dirPath: string,
+  onEvent: (ev: FileTriggerEvent) => void,
+  options: { debounceMs?: number; recursive?: boolean } = {},
+): { close(): void } {
+  const debounceMs = options.debounceMs ?? 250;
+  const timers = new Map<string, NodeJS.Timeout>();
+  const watcher = fsWatch(
+    dirPath,
+    { recursive: options.recursive ?? false },
+    (eventType, filename) => {
+      const name = String(filename ?? "");
+      if (!name || name.startsWith(".git") || name.includes("node_modules")) return;
+      const existing = timers.get(name);
+      if (existing) clearTimeout(existing);
+      const t = setTimeout(() => {
+        timers.delete(name);
+        onEvent({ eventType, filename: name, timestamp: new Date().toISOString() });
+      }, debounceMs);
+      timers.set(name, t);
+    },
+  );
+  return {
+    close() {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+      watcher.close();
+    },
   };
 }

@@ -2,6 +2,18 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `2.0.0` (2026-12-24)
+
+- **Claude Cowork-Level Upscale (`v2.0.0`, zero external dependencies preserved):**
+  - **13/13 Built-In Tools (`OCW-020`):** Added `create_artifact`, `generate_office`, `browser_snapshot`, and `spawn_subagent` (attenuated read-only child agent returning `untrusted_data` envelope).
+  - **Hardened Live Agent Runtime (`packages/agent-core/src/index.ts`):** Automatically wires `CanaryGuard` leak checks, `assessPromptInjection()` quarantine, `evaluatePolicy()` precedence + plain-English approval cards, live `onEvent` OODA telemetry, `AbortSignal` cancellation, and resumable `AgentCheckpoint` state.
+  - **Streaming, Prompt Caching & Vision (`packages/llm-router`):** Added `completeStream()` SSE parsing for both Anthropic and OpenAI-compatible adapters, Anthropic `cache_control: { type: "ephemeral" }`, multimodal base64 image/document attachments, and `AbortSignal`.
+  - **Go Proxy True SSE Streaming (`packages/egress-proxy`):** Added chunked `Transfer-Encoding: chunked` streaming passthrough for `text/event-stream` over MITM TLS (`TestPX04_SSEStreamingPassthrough`).
+  - **Executive Styled Office/PDF (`office_gen.py`):** Upgraded to Cobalt/Slate corporate themes, DOCX tables/headings/bullets, XLSX dark headers/zebra rows/widths/`SUM` formulas, PPTX 16:9 header bars/slide numbers, and paginated multi-page PDF 1.4 reports.
+  - **Browser Redirect SSRF Guard (`packages/browser-engine`):** Re-validates final landed `window.location.href` after navigation to block `302` redirect-to-metadata SSRF.
+  - **Live Workspace UI & APIs (`apps/cli/src/server.ts`, `apps/web/index.html`):** Added `/api/tools`, `/api/triggers/cron/test`, `/api/tasks`, `/api/tasks/run`, `/api/tasks/:id/approve`, `/api/tasks/:id/cancel` and a live Cowork Task Workspace panel with interactive Approve/Deny cards, Cancel button, 13-tool registry, and cron preview.
+  - **Trigger Bus, Schemas & Services:** Added debounced `watchWorkspaceTrigger()` (`fs.watch`), `nextCronRuns()`, JSON Schema Draft 2020-12 files (`schemas/*.schema.json`), `scripts/install-service.sh` (`systemd`/`launchd`), and `tests/redteam/v200-cowork.test.ts`.
+
 ## `1.1.1` (2026-12-23)
 
 - **Desktop Distribution Packaging & Cross-OS CI Fixes:**
