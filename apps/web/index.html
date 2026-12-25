@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>OpenCowork v2.0.0 — Control Plane</title>
+  <title>OpenCowork v3.0.0 — Control Plane</title>
   <style>
     :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
     * { box-sizing:border-box; }
@@ -37,8 +37,8 @@
 <body>
   <header>
     <div>
-      <h1>OpenCowork Control Plane <span class="badge ok">v2.0.0</span></h1>
-      <div class="muted">Zero-root-mount sandbox · Host capability proxy (SSE) · 13 built-in tools · Ephemeral browser · Styled Office/PDF</div>
+      <h1>OpenCowork Control Plane <span class="badge ok">v3.0.0</span></h1>
+      <div class="muted">Zero-root-mount sandbox · Dual-LLM quarantine · RBAC &amp; hash-chained audit · Ed25519 plugins · 13 built-in tools</div>
     </div>
     <div class="row">
       <input id="token" type="password" placeholder="Bearer token (ocw_srv_...)" aria-label="Bearer token" style="width:240px" />
@@ -178,6 +178,26 @@ Read markdown files in the mounted workspace and draft a concise status update.<
     <section>
       <h2><span>Sessions (0600 SQLite WAL)</span><button id="sessionsBtn" class="secondary">Reload</button></h2>
       <div id="sessionsList" class="list"><div class="muted">Connect to inspect sessions and cascade purge.</div></div>
+    </section>
+
+    <section>
+      <h2><span>Security Eval Harness (v3.0.0)</span><button id="evalBtn">Run Evals</button></h2>
+      <pre id="evalOut">Runs PI (incl. base64/URL/homoglyph), Dual-LLM quarantine &amp; policy checks.</pre>
+    </section>
+
+    <section>
+      <h2><span>Hash-Chained Audit Ledger</span>
+        <div class="row">
+          <button id="ledgerVerifyBtn" class="secondary">Verify Chain</button>
+          <button id="ledgerCsvBtn" class="secondary">Export CSV</button>
+        </div>
+      </h2>
+      <pre id="ledgerOut">SHA-256 tamper-evident log of tasks, approvals, cancellations &amp; purges.</pre>
+    </section>
+
+    <section class="wide">
+      <h2><span>Enterprise RBAC Matrix &amp; ZDR Profiles</span><button id="rbacBtn" class="secondary">Load Profiles</button></h2>
+      <pre id="rbacOut">Inspect viewer / operator / auditor / admin permissions and ZDR air-gapped defaults.</pre>
     </section>
   </main>
 
@@ -373,10 +393,39 @@ Read markdown files in the mounted workspace and draft a concise status update.<
       $("cronOut").textContent = `Schedule: ${data.expression}\n` + data.nextRunsUtc.join("\n");
     }
 
+    async function runEvals() {
+      $("evalOut").textContent = "Running adversarial eval suite...";
+      const { data } = await api("/api/eval/run", { method: "POST" });
+      $("evalOut").textContent =
+        `Score: ${data.passed}/${data.total} (${data.passRatePct}%) · PI Block: ${data.piBlockRatePct}% · False Positive: ${data.falsePositiveRatePct}%\n` +
+        data.results.map(r => `${r.passed ? "PASS" : "FAIL"} ${r.id} [${r.category}] ${r.detail}`).join("\n");
+    }
+
+    async function verifyLedger() {
+      const { data } = await api("/api/audit/verify");
+      $("ledgerOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function exportLedgerCsv() {
+      const res = await fetch("/api/audit/export?format=csv", { headers: headers() });
+      if (!res.ok) throw new Error("Export failed: HTTP " + res.status);
+      const csv = await res.text();
+      $("ledgerOut").textContent = csv;
+    }
+
+    async function loadRbac() {
+      const { data } = await api("/api/enterprise/rbac");
+      $("rbacOut").textContent = JSON.stringify(data, null, 2);
+    }
+
     $("taskRunBtn").onclick = () => runTask().catch(e => alert(e.message));
     $("taskCancelBtn").onclick = () => cancelTask().catch(e => alert(e.message));
     $("toolsBtn").onclick = () => loadTools().catch(e => alert(e.message));
     $("cronBtn").onclick = () => previewCron().catch(e => alert(e.message));
+    $("evalBtn").onclick = () => runEvals().catch(e => alert(e.message));
+    $("ledgerVerifyBtn").onclick = () => verifyLedger().catch(e => alert(e.message));
+    $("ledgerCsvBtn").onclick = () => exportLedgerCsv().catch(e => alert(e.message));
+    $("rbacBtn").onclick = () => loadRbac().catch(e => alert(e.message));
     $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions(), loadTools()]).catch(e => alert(e.message));
     $("healthBtn").onclick = () => loadHealth().catch(e => alert(e.message));
     $("verifyBtn").onclick = () => runVerify().catch(e => alert(e.message));

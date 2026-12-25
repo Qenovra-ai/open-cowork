@@ -2,6 +2,18 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `3.0.0` (2026-12-25)
+
+- **Enterprise Hardening, Dual-LLM Quarantine, Signing & Evaluation Harness (`v3.0.0`, zero external dependencies preserved):**
+  - **Deep Prompt-Injection Defense (`packages/agent-core/src/pi-defense.ts`):** Added Cyrillic homoglyph normalization, recursive base64 + URL-encoded payload inspection, Markdown image exfiltration (`PI_MD_EXFIL`), fake tool-call hijacking (`PI_TOOL_HIJACK`), and encoded canary leak detection.
+  - **Dual-LLM Quarantine Reader (`packages/agent-core/src/quarantine.ts`):** Enforces strict output schemas, unexpected-key rejection, string/array caps, and recursive PI screening across untrusted extractions before privileged planning sees them.
+  - **Auto-Compaction & Durable SQLite Checkpoints (`packages/agent-core/src/checkpoint-store.ts`, `packages/agent-core/src/index.ts`):** Added `0600` SQLite WAL `CheckpointStore` (`save`/`load`/`delete`/`list`) and automatic pre-turn context compaction when `maxContextTokens` is configured.
+  - **Enterprise Governance (`packages/enterprise/src/index.ts`):** Added 4-role RBAC (`viewer`, `operator`, `auditor`, `admin`), HMAC-SHA256 virtual tokens (`EnterpriseTokenService` with `timingSafeEqual`, TTL, and revocation), SHA-256 hash-chained `AuditLedger` (tamper detection + JSONL/CSV/compliance bundle export), and `zdr_airgapped` / `enterprise_standard` profiles.
+  - **Ed25519 Plugin Signing (`packages/plugin-sdk/src/signing.ts`):** Native `node:crypto` Ed25519 keygen, directory signing (`plugin.sig.json`), SHA-256 public-key fingerprinting, and tamper-rejecting verification (`opencowork plugin keygen|sign|verify`).
+  - **Built-In Adversarial Eval Harness (`packages/agent-core/src/evals.ts`):** `runCoworkEvalSuite()` scores 12 PI attack vectors (incl. base64/URL/homoglyph/Markdown exfil), 4 benign controls, 2 Dual-LLM quarantine checks, and 9 policy gates via `opencowork eval` and `POST /api/eval/run`.
+  - **Production Hardening Manifests (`deploy/`):** Default-deny Linux `seccomp-BPF` allowlist profile (`deploy/seccomp/opencowork-default.json`), non-root read-only `deploy/docker-compose.yml` (`cap_drop: [ALL]`), and hardened Kubernetes Deployment + default-deny egress `NetworkPolicy` (`deploy/k8s/deployment.yaml`).
+  - **Control Plane v3.0.0 APIs & UI (`apps/cli/src/server.ts`, `apps/web/index.html`):** Added `POST /api/eval/run`, `GET /api/audit/verify`, `GET /api/audit/export` (`bundle|jsonl|csv`), `GET /api/enterprise/rbac`, `POST /api/memory/compact`, hash-chained ledger logging on task/session events, and UI panels for Evals, Audit Ledger verification/CSV export, and RBAC/ZDR profiles.
+
 ## `2.0.0` (2026-12-24)
 
 - **Claude Cowork-Level Upscale (`v2.0.0`, zero external dependencies preserved):**

@@ -1,0 +1,47 @@
+services:
+  egress-proxy:
+    image: golang:1.24-alpine
+    working_dir: /src
+    command: ["sh", "-c", "go build -o /tmp/egress-proxy ./cmd/egress-proxy && /tmp/egress-proxy -addr 0.0.0.0:3128 -policy /config/policy.json"]
+    user: "65532:65532"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/seccomp/opencowork-default.json
+    volumes:
+      - ./packages/egress-proxy:/src:ro
+      - ./config:/config:ro
+    networks: [ocw_internal, ocw_egress]
+
+  control-plane:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "dist/sidecar/apps/cli/src/main.mjs", "serve", "--port", "4173"]
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/seccomp/opencowork-default.json
+    environment:
+      - HTTP_PROXY=http://egress-proxy:3128
+      - HTTPS_PROXY=http://egress-proxy:3128
+      - NODE_ENV=production
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      - ./dist/sidecar:/app/dist/sidecar:ro
+      - ocw_state:/home/node/.opencowork
+    depends_on: [egress-proxy]
+    networks: [ocw_internal]
+
+networks:
+  ocw_internal:
+    internal: true
+  ocw_egress: {}
+
+volumes:
+  ocw_state: {}

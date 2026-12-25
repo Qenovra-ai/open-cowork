@@ -13,6 +13,8 @@ import { packageSandboxedArtifact } from "./artifacts.ts";
 import { generateOfficeDeliverable, type OfficeFormat } from "./office.ts";
 import { assessPromptInjection, CanaryGuard } from "./pi-defense.ts";
 import { evaluatePolicy, type PolicyMode } from "./policy-engine.ts";
+import { compactContext, estimateTokens, type ContextEntry } from "./memory.ts";
+import type { CheckpointStore } from "./checkpoint-store.ts";
 import { snapshotUrlEphemeral } from "../../browser-engine/src/index.ts";
 
 /**
@@ -273,6 +275,8 @@ export interface AgentRunOptions {
   readonly deviceId?: string;
   readonly signal?: AbortSignal;
   readonly resumeMessages?: readonly ChatMessage[];
+  readonly maxContextTokens?: number;
+  readonly checkpointStore?: CheckpointStore;
   readonly onEvent?: (ev: RuntimeEvent) => void;
   readonly approveFn?: (
     toolName: string,
@@ -591,17 +595,43 @@ export class AgentRuntime {
           { role: "user", content: opts.prompt },
         ];
 
-    const makeCheckpoint = (turn: number, state: AgentState): AgentCheckpoint => ({
-      sessionId: opts.sessionId,
-      turn,
-      state,
-      messages: [...messages],
-      totalCostUsd: Number(totalCostUsd.toFixed(6)),
-      artifacts: [...artifacts],
-    });
+    const makeCheckpoint = (turn: number, state: AgentState): AgentCheckpoint => {
+      const cp: AgentCheckpoint = {
+        sessionId: opts.sessionId,
+        turn,
+        state,
+        messages: [...messages],
+        totalCostUsd: Number(totalCostUsd.toFixed(6)),
+        artifacts: [...artifacts],
+      };
+      if (opts.checkpointStore) {
+        opts.checkpointStore.save(cp);
+      }
+      return cp;
+    };
 
     try {
       for (let turn = 1; turn <= maxTurns; turn++) {
+        if (opts.maxContextTokens && opts.maxContextTokens > 0) {
+          const totalTok = messages.reduce((acc, m) => acc + estimateTokens(m.content), 0);
+          if (totalTok > opts.maxContextTokens) {
+            const entries: ContextEntry[] = messages.map((m, idx) => ({
+              id: `m_${idx}`,
+              tier: m.role === "system" ? "project" : "turn",
+              role: m.role,
+              content: m.content,
+              trustLabel: m.role === "tool" ? "untrusted_data" : m.role === "system" ? "system_trusted" : "user_trusted",
+              tainted: m.role === "tool",
+              createdAtMs: Date.now(),
+            }));
+            const compacted = compactContext(entries, opts.maxContextTokens, { preserveRecent: 4 });
+            messages.length = 0;
+            for (const c of compacted.kept) {
+              messages.push({ role: c.role, content: c.content });
+            }
+          }
+        }
+        makeCheckpoint(turn - 1, "planning");
         if (opts.signal?.aborted) {
           setState("cancelled");
           emit("cancelled", { turn });

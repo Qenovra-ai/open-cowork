@@ -17,6 +17,15 @@ import {
 } from "../../../packages/agent-core/src/policy-engine.ts";
 import { buildLineDiff, packageSandboxedArtifact } from "../../../packages/agent-core/src/artifacts.ts";
 import { generateOfficeDeliverable, type OfficeDocSpec, type OfficeFormat } from "../../../packages/agent-core/src/office.ts";
+import { runCoworkEvalSuite } from "../../../packages/agent-core/src/evals.ts";
+import { compactContext, type ContextEntry } from "../../../packages/agent-core/src/memory.ts";
+import {
+  AuditLedger,
+  buildEnterpriseProfile,
+  hasPermission,
+  type EnterprisePermission,
+  type EnterpriseRole,
+} from "../../../packages/enterprise/src/index.ts";
 import { findChromeBinary, snapshotUrlEphemeral } from "../../../packages/browser-engine/src/index.ts";
 import { nextCronRuns, parseCron } from "../../../packages/trigger-bus/src/index.ts";
 import {
@@ -197,6 +206,7 @@ export async function startControlPlaneServer(
   const authToken = opts.authToken ?? `ocw_srv_${randomBytes(24).toString("base64url")}`;
   const uiHtmlPath = opts.uiHtmlPath ?? resolve("apps/web/index.html");
   const broker = new MCPBroker();
+  const ledger = new AuditLedger();
   const sseClients = new Set<ServerResponse>();
   const tasks = new Map<string, LiveTaskState>();
   let listenPort = opts.port ?? 4173;
@@ -243,7 +253,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "2.0.0",
+          version: "3.0.0",
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -278,6 +288,12 @@ export async function startControlPlaneServer(
           return;
         }
         opts.audit.deleteSessionCascade(sessionId);
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: "session.purged",
+          detail: `Cascade purged session ${sessionId}`,
+        });
         const ev = JSON.stringify({ type: "session.purged", sessionId, timestamp: new Date().toISOString() });
         for (const client of sseClients) client.write(`data: ${ev}\n\n`);
         writeJson(res, 200, { purged: true, sessionId });
@@ -532,10 +548,22 @@ export async function startControlPlaneServer(
         if (pi.verdict === "block") {
           task.state = "failed";
           opts.audit.updateSessionState(id, "failed");
+          ledger.append({
+            tenantId: "default",
+            actor: "control-plane",
+            action: "security.pi_blocked",
+            detail: `Task ${id} blocked (score=${pi.riskScore})`,
+          });
           pushEv("security.pi_blocked", `Blocked prompt injection: ${pi.signals.join("; ")}`);
           writeJson(res, 200, { id, state: task.state, pi, pendingApproval: null, timeline: task.timeline });
           return;
         }
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: "task.started",
+          detail: `Task ${id} started (mode=${mode})`,
+        });
 
         const pol = evaluatePolicy({
           mode,
@@ -603,6 +631,12 @@ export async function startControlPlaneServer(
           detail: `${toolName} ${approved ? "approved" : "denied"} by user`,
           timestamp: new Date().toISOString(),
         };
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: ev.type,
+          detail: `Task ${task.id}: ${ev.detail}`,
+        });
         task.timeline.push(ev);
         for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
         writeJson(res, 200, { id: task.id, state: task.state, approved, artifacts: task.artifacts, timeline: task.timeline });
@@ -620,6 +654,12 @@ export async function startControlPlaneServer(
         task.pendingApproval = null;
         task.state = "cancelled";
         opts.audit.updateSessionState(task.id, "cancelled");
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: "task.cancelled",
+          detail: `Task ${task.id} cancelled by user`,
+        });
         const ev = {
           taskId: task.id,
           type: "session.cancelled",
@@ -632,9 +672,100 @@ export async function startControlPlaneServer(
         return;
       }
 
+      if (method === "POST" && pathname === "/api/eval/run") {
+        const report = await runCoworkEvalSuite();
+        writeJson(res, 200, report);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/audit/verify") {
+        writeJson(res, 200, ledger.verifyChain());
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/audit/export") {
+        const fmt = parsedUrl.searchParams.get("format") ?? "bundle";
+        const tenant = parsedUrl.searchParams.get("tenant") ?? undefined;
+        if (fmt === "csv") {
+          const csv = ledger.exportCsv(tenant);
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": "text/csv; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Content-Disposition": 'attachment; filename="opencowork-audit.csv"',
+          });
+          res.end(csv);
+          return;
+        }
+        if (fmt === "jsonl") {
+          const jsonl = ledger.exportJsonl(tenant);
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": "application/x-ndjson; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          res.end(jsonl);
+          return;
+        }
+        writeJson(res, 200, ledger.exportComplianceBundle(tenant));
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/enterprise/rbac") {
+        const roles: EnterpriseRole[] = ["viewer", "operator", "auditor", "admin"];
+        const permissions: EnterprisePermission[] = [
+          "task:run",
+          "task:approve",
+          "task:cancel",
+          "session:read",
+          "session:delete",
+          "audit:read",
+          "audit:export",
+          "audit:verify",
+          "policy:manage",
+          "plugin:sign",
+          "keys:manage",
+          "eval:run",
+        ];
+        const matrix = Object.fromEntries(
+          roles.map((r) => [r, permissions.filter((p) => hasPermission(r, p))]),
+        );
+        writeJson(res, 200, {
+          roles,
+          matrix,
+          profiles: {
+            enterprise_standard: buildEnterpriseProfile("enterprise_standard"),
+            zdr_airgapped: buildEnterpriseProfile("zdr_airgapped"),
+          },
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/memory/compact") {
+        const body = JSON.parse(await readBody(req)) as {
+          entries?: ContextEntry[];
+          maxTokenBudget?: number;
+          preserveRecent?: number;
+        };
+        if (!Array.isArray(body.entries) || typeof body.maxTokenBudget !== "number" || body.maxTokenBudget <= 0) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "entries[] and positive maxTokenBudget required." });
+          return;
+        }
+        writeJson(
+          res,
+          200,
+          compactContext(
+            body.entries,
+            body.maxTokenBudget,
+            body.preserveRecent !== undefined ? { preserveRecent: body.preserveRecent } : {},
+          ),
+        );
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "2.0.0",
+          version: "3.0.0",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           toolsCount: CORE_TOOL_DEFINITIONS.length,

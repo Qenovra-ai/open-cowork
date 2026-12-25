@@ -5,13 +5,13 @@
 **Open-source, model-agnostic, multi-key hardened AI coworker.**  
 Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browser · Sandboxed Office/PDF · Zero external dependencies.
 
-[![Release](https://img.shields.io/badge/release-v1.0.1-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
+[![Release](https://img.shields.io/badge/release-v3.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-58a6ff?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20%7C%200%20go%20%7C%200%20rust-8957e5?style=flat-square)](#architecture)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-339933?style=flat-square)](package.json)
 [![Go](https://img.shields.io/badge/go-1.24-00ADD8?style=flat-square)](packages/egress-proxy)
 [![Rust](https://img.shields.io/badge/rust-forbid(unsafe__code)-dea584?style=flat-square)](apps/desktop/src-tauri/src/lib.rs)
-[![Tests](https://img.shields.io/badge/tests-33%20Node%20%7C%205%20Go%20%7C%203%20Rust-3fb950?style=flat-square)](#verification--security-audit)
+[![Tools](https://img.shields.io/badge/built--in%20tools-13%20sandboxed-3fb950?style=flat-square)](#core-capabilities)
 
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Why OpenCowork?](#why-opencowork) · [Modules](#module-status) · [CLI Reference](#cli-reference) · [Security](#verification--security-audit) · [Docs](docs/README.md)
 
@@ -23,10 +23,10 @@ Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browse
 
 **OpenCowork** is an open-source (`Apache-2.0`) alternative to **Claude Cowork**, engineered from first principles to deliver autonomous workspace execution, multi-agent orchestration, browser automation, and Office/PDF deliverable generation **without** host-root filesystem exposure, raw API keys inside sandboxes, or single-vendor lock-in.
 
-The entire monorepo runs with **zero external npm packages, zero external Go modules, and zero external Rust crates** — relying exclusively on Node.js 22 built-ins (`--experimental-strip-types`, `node:sqlite`, `WebSocket`), Go 1.24 stdlib, Rust stdlib, and Python 3.12 stdlib.
+The entire monorepo runs with **zero external npm packages, zero external Go modules, and zero external Rust crates** — relying exclusively on Node.js 22 built-ins (`--experimental-strip-types`, `node:sqlite`, `node:crypto` Ed25519, `WebSocket`), Go 1.24 stdlib, Rust stdlib, and Python 3.12 stdlib.
 
 > [!NOTE]
-> **Desktop App Status (Honest Snapshot):** `v1.0.1` ships a working **CLI**, **loopback Control-Plane HTTP/SSE server**, **browser-based Web UI** (`apps/web/index.html`), cross-platform **Go egress-proxy binaries** (via release CI), and a tested **`#![forbid(unsafe_code)]` Rust host broker crate** with Tauri v2 configs (`apps/desktop/src-tauri`). **Signed native GUI installers (`.dmg`, `.msi`, `.AppImage`) and live `/dev/kvm` MicroVM boot tests are not yet built.**
+> **Desktop App Status (Honest Snapshot):** `v3.0.0` ships a working **CLI**, **loopback Control-Plane HTTP/SSE server**, **browser-based Web UI** (`apps/web/index.html`), **Enterprise RBAC/token/hash-chained audit ledger**, **Ed25519 plugin signing**, **Dual-LLM quarantine & built-in eval harness**, **hardened seccomp/Docker/K8s manifests**, cross-platform **Go egress-proxy binaries**, and **portable Windows/macOS/Linux desktop bundles + Linux `.deb`** via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
 
 ---
 
@@ -157,7 +157,11 @@ pnpm run serve
 | `pnpm run sandbox:verify` | Runs live `bubblewrap` isolation self-tests (`TEST-SR-01`, `TEST-SR-02`, `TEST-RPC-01`, `TEST-RO-01`). |
 | `pnpm run serve` | Starts the loopback-only Control-Plane HTTP/SSE server & Web UI (`http://127.0.0.1:4173`). |
 | `pnpm run cli keys status` | Inspects configured multi-key pools without exposing raw secrets. |
+| `pnpm run cli eval` | Runs the deterministic adversarial security eval suite (PI, quarantine, policy). |
 | `pnpm run cli plugin scan <dir>` | Validates a Cowork-compatible plugin and runs `SCAN-01`..`06` on `SKILL.md`. |
+| `pnpm run cli plugin keygen --out <dir>` | Generates an Ed25519 signing keypair and prints its SHA-256 fingerprint. |
+| `pnpm run cli plugin sign <dir> --key <priv> --pub <pub>` | Signs all plugin files into `plugin.sig.json` using Ed25519. |
+| `pnpm run cli plugin verify <dir> [--trust <fp>]` | Verifies Ed25519 signature, file hashes, and optional trusted signer fingerprint. |
 | `pnpm run cli mcp hash <tools.json>` | Computes the canonical SHA-256 hash used to pin MCP tool schemas. |
 | `pnpm run cli run --policy <file>` | Runs an agent task with automatic Go capability proxy launch. |
 | `pnpm run cli session ...` | Manages stored `0600` SQLite sessions and cascade deletion. |
@@ -194,16 +198,16 @@ pnpm run serve
 
 ## Verification & Security Audit
 
-`v1.0.1` completed a full manual AppSec audit + static analysis pass remediating **10 findings (`SEC-01`–`SEC-10`: `5 HIGH`, `5 MEDIUM`)** — covering DOM XSS, browser SSRF (incl. hex IPv4-mapped IPv6), proxy path traversal, sensitive subtree mount bypasses, Office format string interpolation, DNS rebinding `Host` checks, proxy memory/deadline bounds, case-insensitive RPC override rejection, atomic `0600` vault persistence, and webhook DoS bounds — plus a parallel Chrome `ENOTEMPTY` teardown race.
+`v1.0.1` completed a full manual AppSec audit + static analysis pass remediating **10 findings (`SEC-01`–`SEC-10`: `5 HIGH`, `5 MEDIUM`)**, `v2.0.0` expanded to 13/13 built-in tools + SSE streaming + styled Office/PDF, and `v3.0.0` adds Dual-LLM quarantine, deep PI decoding/homoglyph defense, `0600` SQLite checkpoints + auto-compaction, Enterprise RBAC/tokens/hash-chained audit ledger, Ed25519 plugin signing, built-in adversarial evals, and hardened `seccomp`/Docker/K8s manifests.
 
 | Check | Result |
 | :--- | :--- |
 | `go vet ./...` | Clean |
 | `cargo clippy --all-targets -- -D warnings` | Clean |
-| `pnpm run test:proxy` (`go test -v -race ./...`) | **5 / 5 PASS** (`TestPX01`–`03`, `TestRPC01`–`02`) |
-| `pnpm run test:rust` (`cargo test`) | **3 / 3 PASS** |
-| `pnpm run test:redteam` (Node 22) | **33 / 33 PASS** (incl. `audit-fixes.test.ts`) |
-| CLI gates (`doctor`, `sandbox verify`, `plugin scan`, `mcp hash`) | **All PASS** |
+| `pnpm run test:proxy` (`go test -v -race ./...`) | Run `pnpm run test` to verify locally |
+| `pnpm run test:rust` (`cargo test`) | Run `pnpm run test` to verify locally |
+| `pnpm run test:redteam` (Node 22) | Includes `v100`, `v200-cowork`, `v300-enterprise`, `audit-fixes`, `parity`, `windows-stack` |
+| CLI gates (`doctor`, `sandbox:verify`, `eval`, `plugin scan`) | All enforced in CI |
 
 Read the full report: [38-security-audit-report.md](docs/06-security-and-ops/38-security-audit-report.md) · Disclosure policy: [SECURITY.md](SECURITY.md)
 
@@ -217,21 +221,24 @@ open-cowork/
 │   ├── cli/                   # CLI entrypoint & loopback HTTP/SSE Control Plane server
 │   ├── desktop/src-tauri/     # #![forbid(unsafe_code)] Rust host broker + Tauri v2 configs
 │   └── web/index.html         # Single-file zero-build Control Plane Web UI
+├── deploy/                    # Hardened seccomp-BPF, docker-compose.yml & K8s NetworkPolicy
 ├── packages/
-│   ├── agent-core/            # OODA loop, DAG sub-agents, memory, PI defense, policy, Office/PDF, diffs
+│   ├── agent-core/            # 13 tools, DAG sub-agents, PI v3, Dual-LLM quarantine, checkpoints, evals
 │   ├── audit-otlp/            # 0600 SQLite WAL store, cascade purge & live OTLP HTTP/JSON exporter
-│   ├── browser-engine/        # Ephemeral Chrome/Chromium CDP engine with SSRF & cookie guards
+│   ├── browser-engine/        # Ephemeral Chrome/Chromium CDP engine with SSRF & redirect guards
 │   ├── credential-vault/      # Host-only encrypted secret store (secret_ref://) & scrubber
-│   ├── egress-proxy/          # Go 1.24 MITM capability proxy & framed internal/vmmrpc
-│   ├── llm-router/            # Multi-key pools, failover, circuit breakers & virtual keys
+│   ├── egress-proxy/          # Go 1.24 MITM capability proxy (SSE streaming) & framed vmmrpc
+│   ├── enterprise/            # RBAC, HMAC-SHA256 virtual tokens, hash-chained AuditLedger & ZDR profiles
+│   ├── llm-router/            # Multi-key pools, streaming, caching, vision, breakers & virtual keys
 │   ├── mcp-broker/            # Canonical MCP tool-schema SHA-256 rug-pull pinning
-│   ├── plugin-sdk/            # Cowork-compatible plugin validator & SKILL.md scanner
-│   ├── sandbox-drivers/       # bubblewrap, path-guard, ProxyBridge, DockerDriver & MicroVM configs
-│   └── trigger-bus/           # 5-field UTC cron & HMAC-SHA256 webhooks with unattended ceiling
+│   ├── plugin-sdk/            # Cowork-compatible plugin validator, scanner & Ed25519 signing
+│   ├── sandbox-drivers/       # bubblewrap, Windows WSL2/NTFS guard, ProxyBridge, Docker & MicroVM
+│   └── trigger-bus/           # 5-field UTC cron, fs.watch & HMAC-SHA256 webhooks
 ├── plugins/weekly-brief/      # Sample Cowork-compatible plugin
-├── scripts/                   # build-microvm-rootfs.sh
-├── tests/redteam/             # 33 Node 22 adversarial & regression tests
-└── docs/                      # 40-doc engineering spec, parity scorecard, audit & product overview
+├── schemas/                   # JSON Schema Draft 2020-12 definitions
+├── scripts/                   # build-sidecar.mjs, package-desktop.mjs, install-service.sh
+├── tests/redteam/             # Node 22 adversarial & regression test suite
+└── docs/                      # Engineering spec, parity scorecard, audit & product overview
 ```
 
 ---

@@ -1,0 +1,30 @@
+{
+  "defaultAction": "SCMP_ACT_ERRNO",
+  "archMap": [
+    { "architecture": "SCMP_ARCH_X86_64", "subArchitectures": ["SCMP_ARCH_X86", "SCMP_ARCH_X32"] },
+    { "architecture": "SCMP_ARCH_AARCH64", "subArchitectures": ["SCMP_ARCH_ARM"] }
+  ],
+  "syscalls": [
+    {
+      "names": [
+        "read", "write", "openat", "close", "stat", "fstat", "lstat", "newfstatat",
+        "lseek", "mmap", "mprotect", "munmap", "brk", "rt_sigaction", "rt_sigprocmask",
+        "rt_sigreturn", "ioctl", "pread64", "pwrite64", "readv", "writev", "access",
+        "faccessat", "faccessat2", "pipe", "pipe2", "select", "pselect6", "poll", "ppoll",
+        "sched_yield", "madvise", "dup", "dup2", "dup3", "nanosleep", "clock_nanosleep",
+        "getpid", "getppid", "getuid", "geteuid", "getgid", "getegid", "gettid",
+        "socket", "connect", "accept4", "sendto", "recvfrom", "sendmsg", "recvmsg",
+        "shutdown", "bind", "listen", "getsockname", "getpeername", "socketpair",
+        "setsockopt", "getsockopt", "clone", "clone3", "vfork", "execve", "exit", "exit_group",
+        "wait4", "waitid", "kill", "tgkill", "uname", "fcntl", "flock", "fsync", "fdatasync",
+        "truncate", "ftruncate", "getdents", "getdents64", "getcwd", "chdir", "fchdir",
+        "rename", "renameat", "renameat2", "mkdir", "mkdirat", "rmdir", "unlink", "unlinkat",
+        "readlink", "readlinkat", "chmod", "fchmod", "fchmodat", "umask", "gettimeofday",
+        "clock_gettime", "clock_getres", "getrlimit", "prlimit64", "sysinfo", "getrandom",
+        "futex", "set_tid_address", "set_robust_list", "arch_prctl", "rseq",
+        "epoll_create1", "epoll_ctl", "epoll_wait", "epoll_pwait", "eventfd2", "statx", "mremap"
+      ],
+      "action": "SCMP_ACT_ALLOW"
+    }
+  ]
+}

@@ -10,6 +10,12 @@ import { MultiKeyLLMRouter, type LLMPoolConfig } from "../../../packages/llm-rou
 import { hashToolSchemas, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
 import { scanPluginDirectory } from "../../../packages/plugin-sdk/src/index.ts";
 import {
+  generatePluginKeyPair,
+  signPluginDirectory,
+  verifyPluginSignature,
+} from "../../../packages/plugin-sdk/src/signing.ts";
+import { runCoworkEvalSuite } from "../../../packages/agent-core/src/evals.ts";
+import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
   resolveSafeFilePath,
@@ -21,14 +27,18 @@ import { AgentRuntime } from "../../../packages/agent-core/src/index.ts";
 import { startControlPlaneServer } from "./server.ts";
 
 function usage(): void {
-  console.log(`OpenCowork v0.4.0-alpha CLI
+  console.log(`OpenCowork v3.0.0 CLI
 
 Usage:
   opencowork doctor
   opencowork init [--dir .opencowork]
   opencowork sandbox verify
+  opencowork eval
   opencowork keys status [--config <pools.json>]
   opencowork plugin scan <plugin-dir>
+  opencowork plugin keygen --out <dir>
+  opencowork plugin sign <plugin-dir> --key <private.pem> --pub <public.pem>
+  opencowork plugin verify <plugin-dir> [--trust <fingerprint>]
   opencowork mcp hash <tools.json>
   opencowork serve [--port 4173] [--db .opencowork/state.sqlite]
   opencowork run --workspace <dir> --config <pools.json> --pool <name> --prompt "<text>" [--policy <policy.json>] [--mode ro|rw|rw-no-delete] [--max-usd <n>]
@@ -255,14 +265,49 @@ async function cmdSession(args: string[]): Promise<number> {
   }
 }
 
+async function cmdEval(): Promise<number> {
+  const report = await runCoworkEvalSuite();
+  console.log(JSON.stringify(report, null, 2));
+  return report.failed === 0 ? 0 : 1;
+}
+
 async function cmdPlugin(args: string[]): Promise<number> {
-  if (args[0] !== "scan" || !args[1]) {
-    usage();
-    return 1;
+  const sub = args[0];
+  if (sub === "scan" && args[1]) {
+    const result = scanPluginDirectory(args[1]);
+    console.log(JSON.stringify(result, null, 2));
+    return result.passed ? 0 : 1;
   }
-  const result = scanPluginDirectory(args[1]);
-  console.log(JSON.stringify(result, null, 2));
-  return result.passed ? 0 : 1;
+  if (sub === "keygen") {
+    const outDir = resolve(parseFlag(args, "--out") ?? ".opencowork/keys");
+    mkdirSync(outDir, { recursive: true, mode: 0o700 });
+    const kp = generatePluginKeyPair();
+    const pubPath = join(outDir, "plugin-signing.pub.pem");
+    const privPath = join(outDir, "plugin-signing.key.pem");
+    writeFileSync(pubPath, kp.publicKeyPem, { encoding: "utf8", mode: 0o644 });
+    writeFileSync(privPath, kp.privateKeyPem, { encoding: "utf8", mode: 0o600 });
+    console.log(JSON.stringify({ fingerprint: kp.fingerprint, publicKey: pubPath, privateKey: privPath }, null, 2));
+    return 0;
+  }
+  if (sub === "sign" && args[1]) {
+    const privPath = parseFlag(args, "--key");
+    const pubPath = parseFlag(args, "--pub");
+    if (!privPath || !pubPath) {
+      console.error("Missing --key <private.pem> --pub <public.pem>");
+      return 1;
+    }
+    const env = signPluginDirectory(args[1], readFileSync(privPath, "utf8"), readFileSync(pubPath, "utf8"));
+    console.log(JSON.stringify({ signed: true, signerFingerprint: env.signerFingerprint, files: Object.keys(env.files).length }, null, 2));
+    return 0;
+  }
+  if (sub === "verify" && args[1]) {
+    const trust = parseFlag(args, "--trust");
+    const res = verifyPluginSignature(args[1], trust ? { trustedFingerprints: [trust] } : {});
+    console.log(JSON.stringify(res, null, 2));
+    return res.valid ? 0 : 1;
+  }
+  usage();
+  return 1;
 }
 
 async function cmdMcp(args: string[]): Promise<number> {
@@ -359,6 +404,9 @@ switch (cmd) {
     break;
   case "sandbox":
     code = rest[0] === "verify" ? await cmdSandboxVerify() : 1;
+    break;
+  case "eval":
+    code = await cmdEval();
     break;
   case "keys":
     code = rest[0] === "status" ? await cmdKeysStatus(rest.slice(1)) : 1;

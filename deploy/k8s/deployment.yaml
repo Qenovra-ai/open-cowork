@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencowork-control-plane
+  namespace: opencowork
+  labels:
+    app: opencowork-control-plane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opencowork-control-plane
+  template:
+    metadata:
+      labels:
+        app: opencowork-control-plane
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: control-plane
+          image: ghcr.io/qenovra-ai/open-cowork:3.0.0
+          args: ["node", "dist/sidecar/apps/cli/src/main.mjs", "serve", "--port", "4173"]
+          ports:
+            - containerPort: 4173
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: state
+              mountPath: /home/node/.opencowork
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: state
+          persistentVolumeClaim:
+            claimName: opencowork-state-pvc
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opencowork-default-deny-egress
+  namespace: opencowork
+spec:
+  podSelector:
+    matchLabels:
+      app: opencowork-control-plane
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              opencowork.org/ingress: "allowed"
+      ports:
+        - protocol: TCP
+          port: 4173
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: opencowork-egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53

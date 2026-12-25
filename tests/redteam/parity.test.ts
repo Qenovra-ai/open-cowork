@@ -229,7 +229,7 @@ test("TEST-ART-01: unified line diff, strict CSP HTML artifact & new server endp
       version: string;
       summary: { ahead: number; parity: number; trailing: number };
     };
-    assert.equal(parity.version, "2.0.0");
+    assert.equal(parity.version, "3.0.0");
     assert.equal(parity.summary.ahead, 8);
   } finally {
     await srv.close();
