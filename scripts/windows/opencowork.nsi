@@ -32,9 +32,13 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0 License"
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_NOAUTOCLOSE
-!define MUI_FINISHPAGE_RUN "$SYSDIR\cmd.exe"
-!define MUI_FINISHPAGE_RUN_PARAMETERS '/c ""$INSTDIR\Start-OpenCowork.cmd""'
+!define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Launch OpenCowork"
+!define MUI_FINISHPAGE_RUN_FUNCTION "LaunchOpenCowork"
+
+Function LaunchOpenCowork
+  ExecShell "open" "$INSTDIR\Start-OpenCowork.cmd"
+FunctionEnd
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${STAGE_DIR}\LICENSE"
