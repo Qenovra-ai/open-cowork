@@ -247,7 +247,10 @@ $Port = if ($env:OPENCOWORK_PORT) { $env:OPENCOWORK_PORT } else { "4173" }
 $Url = "http://127.0.0.1:$Port"
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Error "Node.js >= 22.12 is required. Install from https://nodejs.org/"
+  Write-Host ""
+  Write-Host "Node.js >= 22.12 is required to run OpenCowork." -ForegroundColor Yellow
+  Write-Host "Install from https://nodejs.org/ and relaunch OpenCowork."
+  Read-Host "Press Enter to exit"
   exit 1
 }
 
@@ -258,8 +261,23 @@ if (Test-Path $Broker) {
 
 Start-Job -ScriptBlock {
   param($TargetUrl)
-  Start-Sleep -Seconds 1
-  Start-Process $TargetUrl
+  Start-Sleep -Milliseconds 1200
+  $edge = @(
+    "$env:ProgramFiles(x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "$env:ProgramFiles\\Microsoft\\Edge\\Application\\msedge.exe"
+  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  $chrome = @(
+    "$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe",
+    "$env:ProgramFiles(x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "$env:LOCALAPPDATA\\Google\\Chrome\\Application\\chrome.exe"
+  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($edge) {
+    Start-Process $edge -ArgumentList "--app=$TargetUrl", "--window-size=1360,860"
+  } elseif ($chrome) {
+    Start-Process $chrome -ArgumentList "--app=$TargetUrl", "--window-size=1360,860"
+  } else {
+    Start-Process $TargetUrl
+  }
 } -ArgumentList $Url | Out-Null
 
 $Entry = Join-Path $Root "sidecar\\apps\\cli\\src\\main.mjs"

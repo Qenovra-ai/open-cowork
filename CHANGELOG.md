@@ -2,6 +2,13 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `5.1.1` (2026-12-25)
+
+- **Windows Setup EXE Installer Distribution (`OpenCowork-Setup-5.1.1-windows-x64.exe`):**
+  - Added per-user NSIS MUI2 installer script (`scripts/windows/opencowork.nsi`) — installs to `%LOCALAPPDATA%\OpenCowork` with no admin UAC prompt, bundles Rust `opencowork-broker.exe`, Go `opencowork-egress-proxy.exe`, zero-flag Node 22 `sidecar/` + `v5.1` glassmorphism UI, creates Start Menu & Desktop shortcuts, Add/Remove Programs entry, and `Uninstall.exe`.
+  - Upgraded `Start-OpenCowork.ps1` inside `scripts/package-desktop.mjs` to auto-launch Microsoft Edge or Google Chrome in standalone frameless desktop `--app=` window mode (default browser fallback).
+  - Upgraded `.github/workflows/release.yml` with a dedicated `windows-installer` (`windows-2022`) job compiling and verifying `OpenCowork-Setup-5.1.1-windows-x64.exe`, plus `publish-release` generating `SHA256SUMS.txt` and publishing all assets to GitHub Releases.
+
 ## `5.1.0` (2026-12-25)
 
 - **Premium Glassmorphism & Blurred Desktop Theme Polish (`v5.1.0`, zero external dependencies preserved):**

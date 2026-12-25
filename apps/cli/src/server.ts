@@ -313,7 +313,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "5.1.0",
+          version: "5.1.1",
           workspaceName: basename(workspaceDir),
           workspaceMode: workspaceMount.mode,
           checks: [
@@ -1345,7 +1345,7 @@ export async function startControlPlaneServer(
 
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "5.1.0",
+          version: "5.1.1",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           toolsCount: CORE_TOOL_DEFINITIONS.length,

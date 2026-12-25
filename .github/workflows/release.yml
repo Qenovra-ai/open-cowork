@@ -43,8 +43,8 @@ jobs:
           name: opencowork-broker-${{ matrix.os }}
           path: dist/broker/
 
-  package-and-release:
-    name: Package Desktop Distributions & Publish GitHub Release
+  package-desktop:
+    name: Package Cross-OS Desktop Distributions
     needs: [rust-broker]
     runs-on: ubuntu-24.04
     steps:
@@ -66,7 +66,7 @@ jobs:
           path: dist/extra-brokers
           pattern: opencowork-broker-*
           merge-multiple: true
-      - name: Stage Linux broker & build all desktop distribution packages
+      - name: Stage brokers & build desktop packages
         env:
           OCW_EXTRA_BROKERS_DIR: dist/extra-brokers
         run: |
@@ -80,7 +80,76 @@ jobs:
           else
             echo "Note: macos-15 broker skipped due to runner unavailability."
           fi
+          rm -f dist/packages/SHA256SUMS.txt
+          ls -lh dist/packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencowork-packages-base
+          path: dist/packages/
+
+  windows-installer:
+    name: Build Windows Setup EXE Installer (NSIS)
+    needs: [package-desktop]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Download packaged Windows portable bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: opencowork-packages-base
+          path: dist/packages
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $env:Path += ";C:\Program Files (x86)\NSIS"
+            echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+          }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /VERSION
+      - name: Compile OpenCowork-Setup-windows-x64.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Ver = (Get-Content package.json | ConvertFrom-Json).version
+          $Zip = "dist\packages\opencowork-desktop-$Ver-windows-amd64.zip"
+          $Extract = "dist\win-nsis-stage"
+          if (Test-Path $Extract) { Remove-Item -Recurse -Force $Extract }
+          Expand-Archive -Path $Zip -DestinationPath $Extract
+          $StageDir = Resolve-Path "$Extract\opencowork-desktop-$Ver-windows-amd64"
+          $OutExe = Join-Path (Resolve-Path ".") "dist\win-installer\OpenCowork-Setup-$Ver-windows-x64.exe"
+          New-Item -ItemType Directory -Force -Path (Split-Path $OutExe) | Out-Null
+          $Makensis = if (Get-Command makensis -ErrorAction SilentlyContinue) { (Get-Command makensis).Source } else { "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $Makensis /DAPP_VERSION="$Ver" /DSTAGE_DIR="$StageDir" /DOUT_FILE="$OutExe" scripts\windows\opencowork.nsi
+          if (-not (Test-Path $OutExe)) { throw "NSIS failed to emit $OutExe" }
+          Get-Item $OutExe | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencowork-windows-installer
+          path: dist/win-installer/*.exe
+
+  publish-release:
+    name: Compute Checksums & Publish GitHub Release
+    needs: [package-desktop, windows-installer]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download base packages
+        uses: actions/download-artifact@v4
+        with:
+          name: opencowork-packages-base
+          path: dist/packages
+      - name: Download Windows Setup EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: opencowork-windows-installer
+          path: dist/packages
+      - name: Generate SHA256SUMS.txt
+        run: |
           (cd dist/packages && sha256sum $(ls -1 | grep -v '^SHA256SUMS\.txt$' | sort) > SHA256SUMS.txt)
+          cat dist/packages/SHA256SUMS.txt
           ls -lh dist/packages/
       - uses: actions/upload-artifact@v4
         with:
