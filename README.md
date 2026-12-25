@@ -5,7 +5,7 @@
 **Open-source, model-agnostic, multi-key hardened AI coworker.**  
 Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browser · Sandboxed Office/PDF · Zero external dependencies.
 
-[![Release](https://img.shields.io/badge/release-v5.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
+[![Release](https://img.shields.io/badge/release-v5.1.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-58a6ff?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20%7C%200%20go%20%7C%200%20rust-8957e5?style=flat-square)](#architecture)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-339933?style=flat-square)](package.json)

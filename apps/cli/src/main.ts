@@ -30,7 +30,7 @@ import { AgentRuntime } from "../../../packages/agent-core/src/index.ts";
 import { startControlPlaneServer } from "./server.ts";
 
 function usage(): void {
-  console.log(`OpenCowork v5.0.0 CLI
+  console.log(`OpenCowork v5.1.0 CLI
 
 Usage:
   opencowork doctor
@@ -417,7 +417,7 @@ async function cmdServe(args: string[]): Promise<number> {
     projectsDbPath,
     ...(workspaceRoot ? { workspaceRoot: resolve(workspaceRoot) } : {}),
   });
-  console.error(`OpenCowork v5.0.0 Control Plane listening at ${handle.url}`);
+  console.error(`OpenCowork v5.1.0 Control Plane listening at ${handle.url}`);
   console.error(`Bearer Token (copy once): ${handle.authToken}`);
   await new Promise<void>((resolveStop) => {
     const shutdown = () => {

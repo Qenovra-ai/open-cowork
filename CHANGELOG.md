@@ -2,6 +2,13 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `5.1.0` (2026-12-25)
+
+- **Premium Glassmorphism & Blurred Desktop Theme Polish (`v5.1.0`, zero external dependencies preserved):**
+  - **Frosted Alabaster (Light) & Smoked Obsidian Glass (Dark) (`apps/web/index.html`):** Layered soft ambient radial mesh backdrops (warm terracotta, mineral slate-blue, champagne/bronze), true frosted `backdrop-filter: blur(...) saturate(...)` surfaces across the sidebar, topbar, inspector, cards, hero composer, slash menu, and modal, crisp `inset 0 1px 0` specular top highlights, subtle terracotta gradient buttons, thin custom scrollbars, `accent-color` checkboxes, and `prefers-reduced-motion`-safe `panelIn`/`modalIn` transitions.
+  - **Screen Layout Polish:** Stacked the `Memory` proposal form (`textarea` for content) to prevent horizontal truncation, increased Inspector `Outputs` diff textarea heights so all default lines display without clipping, and kept zero external CDNs and zero inline `onclick=`.
+  - **Release CI Resilience (`.github/workflows/release.yml`):** Marked the `macos-15` Rust broker job optional (`continue-on-error: true`) and conditionally staged it before `SHA256SUMS.txt` so GitHub Actions macOS arm64 runner capacity outages no longer block Windows/Linux release publishing.
+
 ## `5.0.0` (2026-12-25)
 
 - **Claude Cowork-Style 3-Pane Desktop UI & Full Workspace Parity (`v5.0.0`, zero external dependencies preserved):**

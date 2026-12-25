@@ -10,7 +10,8 @@ import { startControlPlaneServer } from "../../apps/cli/src/server.ts";
 test("V5-UI-01: 3-pane Cowork Desktop UI has warm editorial shell, all views, zero CDN & zero inline onclick", () => {
   const html = readFileSync(resolve("apps/web/index.html"), "utf8");
   for (const marker of [
-    "v5.0.0",
+    "v5.",
+    "backdrop-filter",
     "New task",
     'data-surface="cowork"',
     'data-surface="chat"',
@@ -82,7 +83,7 @@ test("V5-API-01: Cowork workspace files, uploads, slash deliverables, allowAlway
       version: string;
       workspaceName: string;
     };
-    assert.equal(health.version, "5.0.0");
+    assert.match(health.version, /^5\./);
     assert.equal(health.workspaceName, "ws");
 
     // Commands & plugins discovery
