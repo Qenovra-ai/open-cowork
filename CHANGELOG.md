@@ -2,6 +2,13 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `5.0.0` (2026-12-25)
+
+- **Claude Cowork-Style 3-Pane Desktop UI & Full Workspace Parity (`v5.0.0`, zero external dependencies preserved):**
+  - **3-Pane Warm Editorial Desktop UI (`apps/web/index.html`):** Rebuilt from a diagnostic grid into a Cowork-style desktop workspace (`#faf9f5` light parchment + terracotta accent `#c15f3c`, seamless dark mode toggle, serif greetings, zero external CDNs, zero inline `onclick=`). Includes collapsible **Left Rail** (`+ New task`, `Cowork`/`Chat` mode switcher, `Projects`, `Scheduled`, `Customize`, `Memory`, `Settings & Security`, live `Recents`, Connect modal), **Center Workspace** (quick-task starter cards, OODA progress accordion, plain-English `Allow once` / `Always allow` / `Deny` cards, inline downloadable deliverable cards, rounded sticky composer with slash-command popover & file attach), and collapsible **Right Inspector** (`Progress`, `Files`, `Outputs`, `Browser`, `Context` tabs).
+  - **Projects Store & Slash Commands (`packages/agent-core/src/projects.ts`):** `0600` SQLite WAL `ProjectStore` (validates folder mount paths via `validateHostMountPath()`, tenant isolation) plus 10 built-in slash commands (`/brief`, `/docx`, `/xlsx`, `/pptx`, `/pdf`, `/artifact`, `/snapshot`, `/diff`, `/eval`, `/scan`).
+  - **Workspace File Browser, Uploads & Real Deliverable Execution (`apps/cli/src/server.ts`):** Added `GET /api/workspace/files`, `GET /api/workspace/file` (preview + authenticated binary download), `POST /api/workspace/upload` (`BLOCKED_BINARY_EXTENSIONS` + `resolveSafeFilePath()` + `1 MiB` limit), `GET /api/commands`, `GET /api/plugins`, `GET /api/mcp/pins`, `GET/POST/DELETE /api/projects`. Upgraded `POST /api/tasks/run` to execute slash deliverables directly inside `bubblewrap` / scoped workspace and `POST /api/tasks/:id/approve` to support `allowAlways: true` session grants.
+
 ## `4.0.0` (2026-12-25)
 
 - **Production Platform Runtime (`v4.0.0`, zero external dependencies preserved):**

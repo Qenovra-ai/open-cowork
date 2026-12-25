@@ -5,7 +5,7 @@
 **Open-source, model-agnostic, multi-key hardened AI coworker.**  
 Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browser · Sandboxed Office/PDF · Zero external dependencies.
 
-[![Release](https://img.shields.io/badge/release-v4.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
+[![Release](https://img.shields.io/badge/release-v5.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-58a6ff?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20%7C%200%20go%20%7C%200%20rust-8957e5?style=flat-square)](#architecture)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-339933?style=flat-square)](package.json)
@@ -26,7 +26,7 @@ Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browse
 The entire monorepo runs with **zero external npm packages, zero external Go modules, and zero external Rust crates** — relying exclusively on Node.js 22 built-ins (`--experimental-strip-types`, `node:sqlite`, `node:crypto` Ed25519, `WebSocket`), Go 1.24 stdlib, Rust stdlib, and Python 3.12 stdlib.
 
 > [!NOTE]
-> **Desktop App Status (Honest Snapshot):** `v4.0.0` ships a working **CLI**, **loopback Control-Plane HTTP/SSE server** with **token-bucket rate limiting**, **real sandboxed MCP stdio JSON-RPC 2.0 client**, **durable `0600` SQLite hash-chained audit ledger**, **approval-gated long-term memory store**, **runtime cron/webhook TriggerScheduler**, **Enterprise RBAC/token minting**, **Ed25519 plugin signing**, **Dual-LLM quarantine & built-in eval harness**, **hardened seccomp/Docker/K8s manifests**, cross-platform **Go egress-proxy binaries**, and **portable desktop bundles + Linux `.deb`** via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
+> **Desktop App Status (Honest Snapshot):** `v5.0.0` ships a **Claude Cowork-style 3-pane desktop workspace UI** (`apps/web/index.html`, warm light/dark mode, zero external CDNs, collapsible sidebar + right Inspector, Projects, Scheduled, Customize, Memory, Settings & Security, slash commands, file uploads/downloads, live Office/PDF/HTML deliverables, side-panel browser), **real sandboxed MCP stdio JSON-RPC 2.0 client**, **durable `0600` SQLite hash-chained audit ledger**, **approval-gated memory store**, **TriggerScheduler**, **Ed25519 plugin signing**, **Dual-LLM quarantine & eval harness**, **hardened seccomp/Docker/K8s manifests**, and portable desktop bundles via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
 
 ---
 

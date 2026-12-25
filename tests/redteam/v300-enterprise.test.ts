@@ -374,7 +374,7 @@ test("V3-API-01: Control Plane exposes v3.0.0 eval, audit ledger, RBAC & memory 
     assert.match(html, /Enterprise RBAC Matrix/);
 
     const health = (await (await fetch(`${srv.url}/api/health`, { headers })).json()) as { version: string };
-    assert.match(health.version, /^[34]\./);
+    assert.match(health.version, /^[345]\./);
 
     const evRes = (await (await fetch(`${srv.url}/api/eval/run`, { method: "POST", headers })).json()) as {
       passRatePct: number;

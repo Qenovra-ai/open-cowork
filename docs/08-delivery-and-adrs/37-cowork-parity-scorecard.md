@@ -2,7 +2,7 @@
 id: OCW-037
 title: Head-to-Head Parity Scorecard — OpenCowork vs. Claude Cowork
 status: Approved Draft
-version: 4.0.0
+version: 5.0.0
 module: 08-delivery-and-adrs
 owner: CTO & Product Engineering
 dependencies:

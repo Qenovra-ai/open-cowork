@@ -30,7 +30,7 @@ import { AgentRuntime } from "../../../packages/agent-core/src/index.ts";
 import { startControlPlaneServer } from "./server.ts";
 
 function usage(): void {
-  console.log(`OpenCowork v4.0.0 CLI
+  console.log(`OpenCowork v5.0.0 CLI
 
 Usage:
   opencowork doctor
@@ -47,7 +47,7 @@ Usage:
   opencowork ledger verify [--db .opencowork/ledger.sqlite]
   opencowork memory list [--db .opencowork/memory.sqlite]
   opencowork memory search <query> [--db .opencowork/memory.sqlite]
-  opencowork serve [--port 4173] [--db .opencowork/state.sqlite] [--ledger .opencowork/ledger.sqlite] [--memory .opencowork/memory.sqlite]
+  opencowork serve [--port 4173] [--db .opencowork/state.sqlite] [--ledger .opencowork/ledger.sqlite] [--memory .opencowork/memory.sqlite] [--projects .opencowork/projects.sqlite] [--workspace <dir>]
   opencowork run --workspace <dir> --config <pools.json> --pool <name> --prompt "<text>" [--policy <policy.json>] [--mode ro|rw|rw-no-delete] [--max-usd <n>]
   opencowork session list [--db <path>]
   opencowork session delete <sessionId> [--db <path>]
@@ -406,9 +406,18 @@ async function cmdServe(args: string[]): Promise<number> {
   const dbPath = parseFlag(args, "--db") ?? ".opencowork/state.sqlite";
   const ledgerDbPath = parseFlag(args, "--ledger") ?? ".opencowork/ledger.sqlite";
   const memoryDbPath = parseFlag(args, "--memory") ?? ".opencowork/memory.sqlite";
+  const projectsDbPath = parseFlag(args, "--projects") ?? ".opencowork/projects.sqlite";
+  const workspaceRoot = parseFlag(args, "--workspace");
   const audit = new AuditStore(dbPath);
-  const handle = await startControlPlaneServer({ port, audit, ledgerDbPath, memoryDbPath });
-  console.error(`OpenCowork v4.0.0 Control Plane listening at ${handle.url}`);
+  const handle = await startControlPlaneServer({
+    port,
+    audit,
+    ledgerDbPath,
+    memoryDbPath,
+    projectsDbPath,
+    ...(workspaceRoot ? { workspaceRoot: resolve(workspaceRoot) } : {}),
+  });
+  console.error(`OpenCowork v5.0.0 Control Plane listening at ${handle.url}`);
   console.error(`Bearer Token (copy once): ${handle.authToken}`);
   await new Promise<void>((resolveStop) => {
     const shutdown = () => {

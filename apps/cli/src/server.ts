@@ -1,13 +1,15 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import type { AuditStore } from "../../../packages/audit-otlp/src/index.ts";
 import { MCPBroker, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
-import { scanTextContent } from "../../../packages/plugin-sdk/src/index.ts";
+import { scanPluginDirectory, scanTextContent } from "../../../packages/plugin-sdk/src/index.ts";
+import { verifyPluginSignature } from "../../../packages/plugin-sdk/src/signing.ts";
 import { CORE_TOOL_DEFINITIONS } from "../../../packages/agent-core/src/index.ts";
+import { COWORK_SLASH_COMMANDS, ProjectStore } from "../../../packages/agent-core/src/projects.ts";
 import { assessPromptInjection } from "../../../packages/agent-core/src/pi-defense.ts";
 import {
   computeToolRiskScore,
@@ -33,8 +35,10 @@ import { findChromeBinary, snapshotUrlEphemeral } from "../../../packages/browse
 import { nextCronRuns, parseCron } from "../../../packages/trigger-bus/src/index.ts";
 import { TriggerScheduler } from "../../../packages/trigger-bus/src/scheduler.ts";
 import {
+  BLOCKED_BINARY_EXTENSIONS,
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
+  buildAuthorizedMount,
   resolveSafeFilePath,
   validateHostMountPath,
 } from "../../../packages/sandbox-drivers/src/index.ts";
@@ -46,6 +50,8 @@ export interface ControlPlaneServerOptions {
   readonly audit: AuditStore;
   readonly ledgerDbPath?: string;
   readonly memoryDbPath?: string;
+  readonly projectsDbPath?: string;
+  readonly workspaceRoot?: string;
   readonly enterpriseSigningSecret?: string;
   readonly rateLimitPerSec?: number;
   readonly uiHtmlPath?: string;
@@ -188,12 +194,23 @@ export async function runSandboxSelfTest(): Promise<
  * Starts the hardened loopback-only OpenCowork local control-plane server (OCW-030).
  * Requires Bearer token on all `/api/*` routes, validates `Origin`, and enforces CSP.
  */
+interface DeliverableMeta {
+  filename: string;
+  format: string;
+  bytes: number;
+  sha256: string;
+  downloadUrl: string;
+}
+
 interface LiveTaskState {
   id: string;
   prompt: string;
   mode: PolicyMode;
+  taskMode: "cowork" | "chat";
+  projectId: string | null;
   state: string;
   artifacts: string[];
+  deliverables: DeliverableMeta[];
   timeline: Array<{ taskId: string; type: string; detail: string; timestamp: string }>;
   cancelled: boolean;
   pendingApproval: {
@@ -213,9 +230,17 @@ export async function startControlPlaneServer(
   }
   const authToken = opts.authToken ?? `ocw_srv_${randomBytes(24).toString("base64url")}`;
   const uiHtmlPath = opts.uiHtmlPath ?? resolve("apps/web/index.html");
+  const ownsWorkspace = !opts.workspaceRoot;
+  const workspaceDir = opts.workspaceRoot
+    ? validateHostMountPath(opts.workspaceRoot)
+    : mkdtempSync(join(tmpdir(), "ocw-cowork-ws-"));
+  const workspaceMount = buildAuthorizedMount("control-plane", "workspace", workspaceDir, "rw");
   const broker = new MCPBroker();
+  const pinnedServerIds = new Set<string>();
+  const sessionGrants = new Set<string>();
   const ledger = new PersistentAuditLedger(opts.ledgerDbPath ?? ":memory:");
   const memoryStore = new MemoryStore(opts.memoryDbPath ?? ":memory:");
+  const projectStore = new ProjectStore(opts.projectsDbPath ?? ":memory:");
   const tokenService = new EnterpriseTokenService(opts.enterpriseSigningSecret);
   const limiter = new TokenBucketLimiter({
     capacity: Math.max(20, (opts.rateLimitPerSec ?? 40) * 2),
@@ -288,7 +313,9 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "4.0.0",
+          version: "5.0.0",
+          workspaceName: basename(workspaceDir),
+          workspaceMode: workspaceMount.mode,
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -356,6 +383,7 @@ export async function startControlPlaneServer(
           return;
         }
         const pin = broker.pinServer(body.serverId, body.tools);
+        pinnedServerIds.add(body.serverId);
         writeJson(res, 200, pin);
         return;
       }
@@ -531,8 +559,11 @@ export async function startControlPlaneServer(
             id: t.id,
             prompt: t.prompt,
             mode: t.mode,
+            taskMode: t.taskMode,
+            projectId: t.projectId,
             state: t.state,
             artifacts: t.artifacts,
+            deliverables: t.deliverables,
             pendingApproval: t.pendingApproval
               ? {
                   approvalId: t.pendingApproval.approvalId,
@@ -551,6 +582,8 @@ export async function startControlPlaneServer(
         const body = JSON.parse(await readBody(req)) as {
           prompt?: string;
           mode?: PolicyMode;
+          taskMode?: "cowork" | "chat";
+          projectId?: string | null;
           requiresApproval?: boolean;
         };
         if (typeof body.prompt !== "string" || !body.prompt.trim()) {
@@ -559,26 +592,31 @@ export async function startControlPlaneServer(
         }
         const id = `task_${randomBytes(6).toString("hex")}`;
         const mode: PolicyMode = body.mode ?? "ask";
+        const taskMode: "cowork" | "chat" = body.taskMode === "chat" ? "chat" : "cowork";
+        const projectId = typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null;
         const prompt = body.prompt.trim();
         const pi = assessPromptInjection(prompt);
         const task: LiveTaskState = {
           id,
           prompt,
           mode,
+          taskMode,
+          projectId,
           state: "planning",
           artifacts: [],
+          deliverables: [],
           timeline: [],
           cancelled: false,
           pendingApproval: null,
         };
         tasks.set(id, task);
-        opts.audit.createSession(id, process.cwd());
+        opts.audit.createSession(id, workspaceDir);
         const pushEv = (type: string, detail: string) => {
           const ev = { taskId: id, type, detail, timestamp: new Date().toISOString() };
           task.timeline.push(ev);
           for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
         };
-        pushEv("session.started", `Mode=${mode}, PI score=${pi.riskScore} (${pi.verdict})`);
+        pushEv("session.started", `Surface=${taskMode}, mode=${mode}, PI score=${pi.riskScore} (${pi.verdict})`);
 
         if (pi.verdict === "block") {
           task.state = "failed";
@@ -590,48 +628,131 @@ export async function startControlPlaneServer(
             detail: `Task ${id} blocked (score=${pi.riskScore})`,
           });
           pushEv("security.pi_blocked", `Blocked prompt injection: ${pi.signals.join("; ")}`);
-          writeJson(res, 200, { id, state: task.state, pi, pendingApproval: null, timeline: task.timeline });
+          writeJson(res, 200, {
+            id,
+            state: task.state,
+            taskMode,
+            pi,
+            pendingApproval: null,
+            artifacts: [],
+            deliverables: [],
+            timeline: task.timeline,
+          });
           return;
         }
         ledger.append({
           tenantId: "default",
           actor: "control-plane",
           action: "task.started",
-          detail: `Task ${id} started (mode=${mode})`,
+          detail: `Task ${id} started (surface=${taskMode}, mode=${mode})`,
         });
+
+        // Helper to save a real workspace deliverable on disk
+        const saveDeliverable = (filename: string, format: string, buf: Buffer): DeliverableMeta => {
+          const safeFile = filename.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "") || `output.${format}`;
+          const target = resolveSafeFilePath(workspaceMount, safeFile, "write");
+          writeFileSync(target, buf);
+          const sha256 = createHash("sha256").update(buf).digest("hex");
+          const meta: DeliverableMeta = {
+            filename: safeFile,
+            format,
+            bytes: buf.byteLength,
+            sha256,
+            downloadUrl: `/api/workspace/file?path=${encodeURIComponent(safeFile)}&download=1`,
+          };
+          task.artifacts.push(safeFile);
+          task.deliverables.push(meta);
+          return meta;
+        };
+
+        // Detect slash command deliverable requests
+        const cmdMatch = /^\/(docx|xlsx|pptx|pdf|artifact|brief|eval)\b\s*([\s\S]*)$/i.exec(prompt);
+        const cmdName = cmdMatch?.[1]?.toLowerCase() ?? null;
+        const cmdRest = (cmdMatch?.[2] ?? "").trim();
 
         const pol = evaluatePolicy({
           mode,
           toolName: body.requiresApproval ? "write_file" : "read_file",
           args: { path: "workspace-brief.md" },
+          sessionGrantTools: sessionGrants,
         });
-        if (body.requiresApproval && pol.decision === "ask") {
+        if (body.requiresApproval && pol.decision === "ask" && cmdName !== "eval") {
           const approvalId = `apr_${randomBytes(4).toString("hex")}`;
           task.state = "awaiting_approval";
           opts.audit.updateSessionState(id, "awaiting_approval");
           task.pendingApproval = {
             approvalId,
             toolName: "write_file",
-            plainEnglishSummary: pol.plainEnglishSummary,
+            plainEnglishSummary: cmdName
+              ? `Create ${cmdName.toUpperCase()} deliverable in your scoped working folder ("${workspaceMount.label}")`
+              : pol.plainEnglishSummary,
             riskScore: pol.riskScore,
           };
-          pushEv("approval.requested", pol.plainEnglishSummary);
-        } else if (body.requiresApproval && pol.decision === "deny") {
+          pushEv("approval.requested", task.pendingApproval.plainEnglishSummary);
+        } else if (body.requiresApproval && pol.decision === "deny" && cmdName !== "eval") {
           task.state = "completed";
           opts.audit.updateSessionState(id, "completed");
           pushEv("policy.denied", `Action denied by ${mode} policy (${pol.matchedRule}).`);
         } else {
+          // Execute concrete real deliverable inside scoped workspace/bubblewrap
+          if (cmdName === "eval") {
+            const report = await runCoworkEvalSuite();
+            pushEv("eval.completed", `Eval suite: ${report.passed}/${report.total} (${report.passRatePct}%) · PI block ${report.piBlockRatePct}%`);
+          } else if (cmdName === "docx" || cmdName === "xlsx" || cmdName === "pptx" || cmdName === "pdf") {
+            const title = cmdRest || `OpenCowork ${cmdName.toUpperCase()} Deliverable`;
+            const safeName = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "deliverable"}.${cmdName}`;
+            const driver = new BubblewrapDriver();
+            const sbx = driver.createSession(`task-off-${id}`, [{ label: "ws", hostPath: workspaceDir, mode: "rw" }]);
+            const out = await generateOfficeDeliverable(driver, sbx, sbx.mounts[0]!, {
+              format: cmdName as OfficeFormat,
+              filename: safeName,
+              title,
+              paragraphs: [`Generated for: ${prompt}`, `Workspace: ${basename(workspaceDir)}`, `Policy mode: ${mode}`],
+              sheetName: "Summary",
+              rows: [["Item", "Value"], ["Mode", mode], ["SecurityScore", 100]],
+              slides: [{ title, bullets: ["Zero host-root mount containment", "Sandboxed deliverable generation", `Mode: ${mode}`] }],
+            });
+            const buf = readFileSync(out.hostPath);
+            const meta = saveDeliverable(safeName, cmdName, buf);
+            pushEv("artifact.created", `Generated ${meta.filename} (${meta.bytes} B) inside bubblewrap`);
+          } else if (cmdName === "artifact") {
+            const title = cmdRest || "Interactive Artifact";
+            const safeTitle = title.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] ?? ch));
+            const packaged = packageSandboxedArtifact(
+              title,
+              `<div style="font-family:Georgia,serif;padding:24px;background:#faf9f5;color:#141413;border-radius:12px;"><h2>${safeTitle}</h2><p>Sandboxed HTML artifact with strict CSP (<code>connect-src 'none'</code>).</p><p><strong>Prompt:</strong> ${safeTitle}</p></div>`,
+            );
+            const meta = saveDeliverable("artifact-preview.html", "html", Buffer.from(packaged.documentHtml, "utf8"));
+            pushEv("artifact.created", `Packaged ${meta.filename} (${meta.bytes} B) with strict CSP`);
+          } else {
+            const brief = [
+              `# Workspace Brief`,
+              ``,
+              `**Prompt:** ${prompt}`,
+              `**Surface:** ${taskMode} · **Policy mode:** ${mode}`,
+              `**Workspace:** ${basename(workspaceDir)}`,
+              `**PI Screening:** score ${pi.riskScore}/100 (${pi.verdict})`,
+              ``,
+              `## Summary`,
+              `Task completed inside your scoped OpenCowork workspace without exposing your host root filesystem or raw API keys.`,
+              ``,
+            ].join("\n");
+            const meta = saveDeliverable("workspace-brief.md", "md", Buffer.from(brief, "utf8"));
+            pushEv("artifact.created", `Created ${meta.filename} (${meta.bytes} B)`);
+          }
           task.state = "completed";
-          task.artifacts.push("workspace-brief.md");
           opts.audit.updateSessionState(id, "completed");
           pushEv("completed", "Scoped workspace task completed cleanly.");
         }
         writeJson(res, 200, {
           id,
           state: task.state,
+          taskMode,
+          projectId,
           pi,
           pendingApproval: task.pendingApproval,
           artifacts: task.artifacts,
+          deliverables: task.deliverables,
           timeline: task.timeline,
         });
         return;
@@ -644,17 +765,45 @@ export async function startControlPlaneServer(
           writeJson(res, 404, { error: "ERR_TASK_NOT_FOUND" });
           return;
         }
-        const body = JSON.parse(await readBody(req)) as { approvalId?: string; approved?: boolean };
+        const body = JSON.parse(await readBody(req)) as {
+          approvalId?: string;
+          approved?: boolean;
+          allowAlways?: boolean;
+        };
         if (!task.pendingApproval || (body.approvalId && body.approvalId !== task.pendingApproval.approvalId)) {
           writeJson(res, 409, { error: "ERR_NO_PENDING_APPROVAL" });
           return;
         }
         const approved = Boolean(body.approved);
         const toolName = task.pendingApproval.toolName;
+        if (approved && body.allowAlways) {
+          sessionGrants.add(toolName);
+        }
         task.pendingApproval = null;
         if (approved && !task.cancelled) {
+          const brief = [
+            `# Workspace Brief`,
+            ``,
+            `**Prompt:** ${task.prompt}`,
+            `**Approved action:** ${toolName}${body.allowAlways ? " (always allowed for session)" : ""}`,
+            `**Mode:** ${task.mode}`,
+            ``,
+            `Completed cleanly inside your scoped workspace.`,
+            ``,
+          ].join("\n");
+          const target = resolveSafeFilePath(workspaceMount, "workspace-brief.md", "write");
+          const buf = Buffer.from(brief, "utf8");
+          writeFileSync(target, buf);
+          const meta: DeliverableMeta = {
+            filename: "workspace-brief.md",
+            format: "md",
+            bytes: buf.byteLength,
+            sha256: createHash("sha256").update(buf).digest("hex"),
+            downloadUrl: `/api/workspace/file?path=${encodeURIComponent("workspace-brief.md")}&download=1`,
+          };
           task.state = "completed";
           task.artifacts.push("workspace-brief.md");
+          task.deliverables.push(meta);
           opts.audit.updateSessionState(task.id, "completed");
         } else {
           task.state = task.cancelled ? "cancelled" : "completed";
@@ -988,9 +1137,215 @@ export async function startControlPlaneServer(
         return;
       }
 
+      if (method === "GET" && pathname === "/api/commands") {
+        writeJson(res, 200, { commands: COWORK_SLASH_COMMANDS });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/mcp/pins") {
+        const pins = [...pinnedServerIds].map((sid) => broker.getPin(sid)).filter(Boolean);
+        writeJson(res, 200, { pins });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/plugins") {
+        const pluginsRoot = resolve("plugins");
+        const plugins: Array<{
+          dir: string;
+          name: string;
+          version: string;
+          description: string;
+          skills: string[];
+          scanPassed: boolean;
+          findingsCount: number;
+          signed: boolean;
+          signatureValid: boolean;
+          signerFingerprint: string;
+        }> = [];
+        if (existsSync(pluginsRoot)) {
+          for (const entry of readdirSync(pluginsRoot, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const pDir = join(pluginsRoot, entry.name);
+            try {
+              const scan = scanPluginDirectory(pDir);
+              const sig = verifyPluginSignature(pDir);
+              const hasSig = existsSync(join(pDir, "plugin.sig.json"));
+              plugins.push({
+                dir: entry.name,
+                name: scan.manifest.name,
+                version: scan.manifest.version,
+                description: scan.manifest.description,
+                skills: scan.skills,
+                scanPassed: scan.passed,
+                findingsCount: scan.findings.length,
+                signed: hasSig,
+                signatureValid: hasSig ? sig.valid : false,
+                signerFingerprint: sig.signerFingerprint,
+              });
+            } catch {
+              // Skip invalid plugin directories gracefully
+            }
+          }
+        }
+        writeJson(res, 200, { plugins });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/projects") {
+        const tenant = parsedUrl.searchParams.get("tenant") ?? undefined;
+        writeJson(res, 200, { projects: projectStore.list(tenant) });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/projects") {
+        const body = JSON.parse(await readBody(req)) as {
+          name?: string;
+          description?: string;
+          customInstructions?: string;
+          folderPath?: string | null;
+          defaultMode?: PolicyMode;
+          tenantId?: string;
+        };
+        if (typeof body.name !== "string" || !body.name.trim()) {
+          writeJson(res, 400, { error: "ERR_PROJECT_INVALID", message: "Project name required." });
+          return;
+        }
+        const project = projectStore.create({
+          name: body.name,
+          ...(body.description !== undefined ? { description: body.description } : {}),
+          ...(body.customInstructions !== undefined ? { customInstructions: body.customInstructions } : {}),
+          ...(body.folderPath !== undefined ? { folderPath: body.folderPath } : {}),
+          ...(body.defaultMode !== undefined ? { defaultMode: body.defaultMode } : {}),
+          ...(body.tenantId !== undefined ? { tenantId: body.tenantId } : {}),
+        });
+        ledger.append({
+          tenantId: project.tenantId,
+          actor: "control-plane",
+          action: "project.created",
+          detail: `Created project ${project.id} (${project.name})`,
+        });
+        writeJson(res, 201, project);
+        return;
+      }
+
+      const projDel = /^\/api\/projects\/([A-Za-z0-9_-]+)$/.exec(pathname);
+      if (method === "DELETE" && projDel?.[1]) {
+        const deleted = projectStore.delete(projDel[1]);
+        if (!deleted) {
+          writeJson(res, 404, { error: "ERR_PROJECT_NOT_FOUND" });
+          return;
+        }
+        writeJson(res, 200, { deleted: true, id: projDel[1] });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/workspace/files") {
+        const files: Array<{ name: string; bytes: number; ext: string; modifiedAt: string; downloadUrl: string }> = [];
+        for (const entry of readdirSync(workspaceDir, { withFileTypes: true })) {
+          if (!entry.isFile() || entry.name.startsWith(".")) continue;
+          const st = statSync(join(workspaceDir, entry.name));
+          files.push({
+            name: entry.name,
+            bytes: st.size,
+            ext: extname(entry.name).toLowerCase(),
+            modifiedAt: st.mtime.toISOString(),
+            downloadUrl: `/api/workspace/file?path=${encodeURIComponent(entry.name)}&download=1`,
+          });
+        }
+        files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+        writeJson(res, 200, { workspaceName: basename(workspaceDir), mode: workspaceMount.mode, files });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/workspace/file") {
+        const rel = parsedUrl.searchParams.get("path") ?? "";
+        if (!rel) {
+          writeJson(res, 400, { error: "ERR_WORKSPACE_PATH", message: "Query param path required." });
+          return;
+        }
+        const safePath = resolveSafeFilePath(workspaceMount, rel, "read");
+        if (!existsSync(safePath)) {
+          writeJson(res, 404, { error: "ERR_FILE_NOT_FOUND" });
+          return;
+        }
+        const buf = readFileSync(safePath);
+        const name = basename(safePath);
+        const ext = extname(name).toLowerCase();
+        const isBinary = [".docx", ".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".zip"].includes(ext);
+        if (parsedUrl.searchParams.get("download") === "1") {
+          const mime =
+            ext === ".pdf" ? "application/pdf"
+            : ext === ".docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            : ext === ".xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            : ext === ".pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            : ext === ".html" ? "text/html; charset=utf-8"
+            : ext === ".md" ? "text/markdown; charset=utf-8"
+            : "application/octet-stream";
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": mime,
+            "Cache-Control": "no-store",
+            "Content-Disposition": `attachment; filename="${name.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
+          });
+          res.end(buf);
+          return;
+        }
+        writeJson(res, 200, {
+          name,
+          ext,
+          bytes: buf.byteLength,
+          isBinary,
+          sha256: createHash("sha256").update(buf).digest("hex"),
+          ...(isBinary ? { base64: buf.toString("base64") } : { content: buf.toString("utf8") }),
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/workspace/upload") {
+        const body = JSON.parse(await readBody(req, 1024 * 1024 + 4096)) as {
+          filename?: string;
+          content?: string;
+          encoding?: "utf8" | "base64";
+        };
+        if (typeof body.filename !== "string" || typeof body.content !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "filename and content required." });
+          return;
+        }
+        const safeName = basename(body.filename).replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
+        if (!safeName) {
+          writeJson(res, 400, { error: "ERR_WORKSPACE_FILENAME", message: "Invalid filename." });
+          return;
+        }
+        const ext = extname(safeName).toLowerCase();
+        if (BLOCKED_BINARY_EXTENSIONS.has(ext)) {
+          writeJson(res, 403, { error: "ERR_BLOCKED_EXTENSION", message: `Blocked executable extension: ${ext}` });
+          return;
+        }
+        const buf = body.encoding === "base64" ? Buffer.from(body.content, "base64") : Buffer.from(body.content, "utf8");
+        if (buf.byteLength > 1024 * 1024) {
+          writeJson(res, 413, { error: "ERR_BODY_TOO_LARGE", message: "Uploaded file exceeds 1 MiB limit." });
+          return;
+        }
+        const target = resolveSafeFilePath(workspaceMount, safeName, "write");
+        writeFileSync(target, buf);
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: "workspace.uploaded",
+          detail: `Uploaded ${safeName} (${buf.byteLength} B)`,
+        });
+        writeJson(res, 201, {
+          name: safeName,
+          bytes: buf.byteLength,
+          sha256: createHash("sha256").update(buf).digest("hex"),
+          downloadUrl: `/api/workspace/file?path=${encodeURIComponent(safeName)}&download=1`,
+        });
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "4.0.0",
+          version: "5.0.0",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           toolsCount: CORE_TOOL_DEFINITIONS.length,
@@ -1019,11 +1374,24 @@ export async function startControlPlaneServer(
         writeJson(res, 400, { error: "ERR_INVALID_JSON", message: "Malformed JSON request body." });
       } else if (msg === "ERR_BODY_TOO_LARGE") {
         writeJson(res, 413, { error: "ERR_BODY_TOO_LARGE", message: "Request body exceeds limit." });
-      } else if (msg.startsWith("ERR_BROWSER_SSRF_BLOCKED:") || msg.startsWith("ERR_MEMORY_POISONING:")) {
+      } else if (
+        msg.startsWith("ERR_BROWSER_SSRF_BLOCKED:") ||
+        msg.startsWith("ERR_MEMORY_POISONING:") ||
+        msg.startsWith("ERR_MOUNT_FORBIDDEN:") ||
+        msg.startsWith("ERR_MOUNT_READONLY:") ||
+        msg.startsWith("ERR_MOUNT_DELETE_DENIED:") ||
+        msg.startsWith("ERR_PATH_TRAVERSAL:") ||
+        msg.startsWith("ERR_SYMLINK_ESCAPE:") ||
+        msg.startsWith("ERR_BLOCKED_EXTENSION:")
+      ) {
         writeJson(res, 403, { error: msg.split(":")[0], message: msg });
       } else if (msg.startsWith("ERR_TOKEN_")) {
         writeJson(res, 401, { error: msg.split(":")[0], message: msg });
-      } else if (msg.startsWith("ERR_MEMORY_NOT_FOUND:") || msg.startsWith("ERR_TRIGGER_NOT_FOUND:")) {
+      } else if (
+        msg.startsWith("ERR_MEMORY_NOT_FOUND:") ||
+        msg.startsWith("ERR_TRIGGER_NOT_FOUND:") ||
+        msg.startsWith("ERR_PROJECT_NOT_FOUND:")
+      ) {
         writeJson(res, 404, { error: msg.split(":")[0], message: msg });
       } else if (
         msg.startsWith("ERR_BROWSER_URL_INVALID:") ||
@@ -1032,7 +1400,8 @@ export async function startControlPlaneServer(
         msg.startsWith("ERR_OFFICE_FILENAME_INVALID:") ||
         msg.startsWith("ERR_CRON_INVALID:") ||
         msg.startsWith("ERR_MEMORY_INVALID:") ||
-        msg.startsWith("ERR_MEMORY_TOO_LARGE:")
+        msg.startsWith("ERR_MEMORY_TOO_LARGE:") ||
+        msg.startsWith("ERR_PROJECT_INVALID:")
       ) {
         writeJson(res, 400, { error: msg.split(":")[0], message: msg });
       } else {
@@ -1061,6 +1430,10 @@ export async function startControlPlaneServer(
       await new Promise<void>((r) => server.close(() => r()));
       ledger.close();
       memoryStore.close();
+      projectStore.close();
+      if (ownsWorkspace) {
+        rmSync(workspaceDir, { recursive: true, force: true });
+      }
     },
   };
 }
