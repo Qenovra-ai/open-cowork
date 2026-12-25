@@ -8,6 +8,7 @@ import { AuditStore } from "../../../packages/audit-otlp/src/index.ts";
 import { CredentialVault } from "../../../packages/credential-vault/src/index.ts";
 import { MultiKeyLLMRouter, type LLMPoolConfig } from "../../../packages/llm-router/src/index.ts";
 import { hashToolSchemas, type MCPToolSchema } from "../../../packages/mcp-broker/src/index.ts";
+import { MCPStdioClient } from "../../../packages/mcp-broker/src/stdio-client.ts";
 import { scanPluginDirectory } from "../../../packages/plugin-sdk/src/index.ts";
 import {
   generatePluginKeyPair,
@@ -15,6 +16,8 @@ import {
   verifyPluginSignature,
 } from "../../../packages/plugin-sdk/src/signing.ts";
 import { runCoworkEvalSuite } from "../../../packages/agent-core/src/evals.ts";
+import { MemoryStore } from "../../../packages/agent-core/src/memory-store.ts";
+import { PersistentAuditLedger } from "../../../packages/enterprise/src/ledger-store.ts";
 import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
@@ -27,7 +30,7 @@ import { AgentRuntime } from "../../../packages/agent-core/src/index.ts";
 import { startControlPlaneServer } from "./server.ts";
 
 function usage(): void {
-  console.log(`OpenCowork v3.0.0 CLI
+  console.log(`OpenCowork v4.0.0 CLI
 
 Usage:
   opencowork doctor
@@ -40,7 +43,11 @@ Usage:
   opencowork plugin sign <plugin-dir> --key <private.pem> --pub <public.pem>
   opencowork plugin verify <plugin-dir> [--trust <fingerprint>]
   opencowork mcp hash <tools.json>
-  opencowork serve [--port 4173] [--db .opencowork/state.sqlite]
+  opencowork mcp probe <command> [args...] [--pin <sha256>] [--workspace <dir>] [--bwrap]
+  opencowork ledger verify [--db .opencowork/ledger.sqlite]
+  opencowork memory list [--db .opencowork/memory.sqlite]
+  opencowork memory search <query> [--db .opencowork/memory.sqlite]
+  opencowork serve [--port 4173] [--db .opencowork/state.sqlite] [--ledger .opencowork/ledger.sqlite] [--memory .opencowork/memory.sqlite]
   opencowork run --workspace <dir> --config <pools.json> --pool <name> --prompt "<text>" [--policy <policy.json>] [--mode ro|rw|rw-no-delete] [--max-usd <n>]
   opencowork session list [--db <path>]
   opencowork session delete <sessionId> [--db <path>]
@@ -311,21 +318,97 @@ async function cmdPlugin(args: string[]): Promise<number> {
 }
 
 async function cmdMcp(args: string[]): Promise<number> {
-  if (args[0] !== "hash" || !args[1]) {
+  if (args[0] === "hash" && args[1]) {
+    const tools = JSON.parse(readFileSync(args[1], "utf8")) as MCPToolSchema[];
+    console.log(hashToolSchemas(tools));
+    return 0;
+  }
+  if (args[0] === "probe" && args[1]) {
+    const expectedHash = parseFlag(args, "--pin");
+    const ws = parseFlag(args, "--workspace");
+    const useBwrap = args.includes("--bwrap");
+    const cmdArgs: string[] = [];
+    for (let i = 2; i < args.length; i++) {
+      const a = args[i]!;
+      if (a === "--pin" || a === "--workspace") {
+        i += 1;
+        continue;
+      }
+      if (a === "--bwrap") continue;
+      cmdArgs.push(a);
+    }
+    const client = new MCPStdioClient({
+      serverId: "cli-probe",
+      command: args[1],
+      args: cmdArgs,
+      useBubblewrap: useBwrap,
+      ...(ws ? { workspacePath: resolve(ws) } : {}),
+      ...(expectedHash ? { expectedSchemaHash: expectedHash } : {}),
+    });
+    try {
+      const info = await client.connect();
+      console.log(JSON.stringify({ ok: true, schemaHash: info.schemaHash, tools: info.tools }, null, 2));
+      return 0;
+    } finally {
+      await client.close();
+    }
+  }
+  usage();
+  return 1;
+}
+
+async function cmdLedger(args: string[]): Promise<number> {
+  if (args[0] !== "verify") {
     usage();
     return 1;
   }
-  const tools = JSON.parse(readFileSync(args[1], "utf8")) as MCPToolSchema[];
-  console.log(hashToolSchemas(tools));
-  return 0;
+  const dbPath = parseFlag(args, "--db") ?? ".opencowork/ledger.sqlite";
+  if (!existsSync(dbPath)) {
+    console.log(JSON.stringify({ valid: true, count: 0, note: `No ledger found at ${dbPath}` }, null, 2));
+    return 0;
+  }
+  const ledger = new PersistentAuditLedger(dbPath);
+  try {
+    const ver = ledger.verifyChain();
+    console.log(JSON.stringify(ver, null, 2));
+    return ver.valid ? 0 : 1;
+  } finally {
+    ledger.close();
+  }
+}
+
+async function cmdMemory(args: string[]): Promise<number> {
+  const sub = args[0];
+  const dbPath = parseFlag(args, "--db") ?? ".opencowork/memory.sqlite";
+  if (!existsSync(dbPath)) {
+    console.log(JSON.stringify({ entries: [], note: `No memory store found at ${dbPath}` }, null, 2));
+    return 0;
+  }
+  const store = new MemoryStore(dbPath);
+  try {
+    if (sub === "list") {
+      console.log(JSON.stringify({ entries: store.list() }, null, 2));
+      return 0;
+    }
+    if (sub === "search" && args[1]) {
+      console.log(JSON.stringify({ entries: store.search(args[1], { includePending: true }) }, null, 2));
+      return 0;
+    }
+    usage();
+    return 1;
+  } finally {
+    store.close();
+  }
 }
 
 async function cmdServe(args: string[]): Promise<number> {
   const port = Number(parseFlag(args, "--port") ?? "4173");
   const dbPath = parseFlag(args, "--db") ?? ".opencowork/state.sqlite";
+  const ledgerDbPath = parseFlag(args, "--ledger") ?? ".opencowork/ledger.sqlite";
+  const memoryDbPath = parseFlag(args, "--memory") ?? ".opencowork/memory.sqlite";
   const audit = new AuditStore(dbPath);
-  const handle = await startControlPlaneServer({ port, audit });
-  console.error(`OpenCowork Control Plane listening at ${handle.url}`);
+  const handle = await startControlPlaneServer({ port, audit, ledgerDbPath, memoryDbPath });
+  console.error(`OpenCowork v4.0.0 Control Plane listening at ${handle.url}`);
   console.error(`Bearer Token (copy once): ${handle.authToken}`);
   await new Promise<void>((resolveStop) => {
     const shutdown = () => {
@@ -416,6 +499,12 @@ switch (cmd) {
     break;
   case "mcp":
     code = await cmdMcp(rest);
+    break;
+  case "ledger":
+    code = await cmdLedger(rest);
+    break;
+  case "memory":
+    code = await cmdMemory(rest);
     break;
   case "serve":
     code = await cmdServe(rest);

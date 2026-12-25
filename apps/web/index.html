@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>OpenCowork v3.0.0 — Control Plane</title>
+  <title>OpenCowork v4.0.0 — Control Plane</title>
   <style>
     :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
     * { box-sizing:border-box; }
@@ -37,8 +37,8 @@
 <body>
   <header>
     <div>
-      <h1>OpenCowork Control Plane <span class="badge ok">v3.0.0</span></h1>
-      <div class="muted">Zero-root-mount sandbox · Dual-LLM quarantine · RBAC &amp; hash-chained audit · Ed25519 plugins · 13 built-in tools</div>
+      <h1>OpenCowork Control Plane <span class="badge ok">v4.0.0</span></h1>
+      <div class="muted">Zero-root-mount sandbox · Live MCP stdio client · Durable SQLite ledger &amp; memory · Trigger scheduler · Rate limiter</div>
     </div>
     <div class="row">
       <input id="token" type="password" placeholder="Bearer token (ocw_srv_...)" aria-label="Bearer token" style="width:240px" />
@@ -198,6 +198,54 @@ Read markdown files in the mounted workspace and draft a concise status update.<
     <section class="wide">
       <h2><span>Enterprise RBAC Matrix &amp; ZDR Profiles</span><button id="rbacBtn" class="secondary">Load Profiles</button></h2>
       <pre id="rbacOut">Inspect viewer / operator / auditor / admin permissions and ZDR air-gapped defaults.</pre>
+    </section>
+
+    <section>
+      <h2><span>Persistent Memory &amp; Approval Queue (v4.0.0)</span><button id="memLoadBtn" class="secondary">Reload</button></h2>
+      <input id="memKey" value="release-cadence" aria-label="Memory key" />
+      <input id="memContent" value="Deploy releases after full Go, Rust, and Node 22 CI pass." aria-label="Memory content" />
+      <div class="row">
+        <button id="memProposeBtn">Propose Memory</button>
+        <input id="memSearch" placeholder="Search memory..." aria-label="Search memory" style="flex:1;min-width:120px" />
+        <button id="memSearchBtn" class="secondary">Search</button>
+      </div>
+      <div id="memList" class="list"><div class="muted">PI-screened proposals require human approval before promotion.</div></div>
+    </section>
+
+    <section>
+      <h2><span>Trigger Scheduler (Unattended Ceiling)</span>
+        <div class="row">
+          <button id="trgTickBtn" class="secondary">Run Tick</button>
+          <button id="trgLoadBtn" class="secondary">Reload</button>
+        </div>
+      </h2>
+      <input id="trgName" value="Daily Brief" aria-label="Trigger name" />
+      <div class="row">
+        <input id="trgExpr" value="0 9 * * 1-5" aria-label="Trigger cron expression" style="flex:1" />
+        <button id="trgAddBtn">Register Cron</button>
+      </div>
+      <pre id="trgOut">Registers UTC cron jobs capped by immutable unattended policy ceiling.</pre>
+    </section>
+
+    <section class="wide">
+      <h2><span>Enterprise Virtual Token Issuer &amp; Verifier</span>
+        <div class="row">
+          <select id="tokRole" aria-label="Token role" style="width:auto">
+            <option value="viewer">viewer</option>
+            <option value="operator">operator</option>
+            <option value="auditor">auditor</option>
+            <option value="admin">admin</option>
+          </select>
+          <button id="tokIssueBtn">Mint Token</button>
+          <button id="tokVerifyBtn" class="secondary">Verify Token</button>
+        </div>
+      </h2>
+      <div class="row">
+        <input id="tokUser" value="alice" aria-label="User ID" style="width:160px" />
+        <input id="tokTenant" value="acme" aria-label="Tenant ID" style="width:160px" />
+        <input id="tokValue" placeholder="Paste ocw1.... token to verify" aria-label="Enterprise token" style="flex:1" />
+      </div>
+      <pre id="tokOut">Mints HMAC-SHA256 scoped ocw1.* tokens logged to the durable SQLite audit ledger.</pre>
     </section>
   </main>
 
@@ -418,6 +466,81 @@ Read markdown files in the mounted workspace and draft a concise status update.<
       $("rbacOut").textContent = JSON.stringify(data, null, 2);
     }
 
+    function renderMemories(entries) {
+      if (!entries.length) {
+        $("memList").innerHTML = `<div class="muted">No stored memories yet.</div>`;
+        return;
+      }
+      $("memList").innerHTML = entries.map(m =>
+        `<div class="item"><span><strong>${esc(m.key)}</strong> <span class="muted">${esc(m.content)}</span></span><div class="row"><span class="badge ${m.status === "approved" ? "ok" : m.status === "rejected" ? "bad" : "warn"}">${esc(m.status)}</span>${m.status === "pending" ? `<button data-mem-approve="${esc(m.id)}">Approve</button><button class="danger" data-mem-reject="${esc(m.id)}">Reject</button>` : ""}</div></div>`
+      ).join("");
+    }
+
+    async function loadMemories(query = "") {
+      const qs = query ? `?q=${encodeURIComponent(query)}` : "";
+      const { data } = await api(`/api/memory${qs}`);
+      renderMemories(data.entries || []);
+    }
+
+    async function proposeMemory() {
+      await api("/api/memory/propose", {
+        method: "POST",
+        body: JSON.stringify({ key: $("memKey").value, content: $("memContent").value }),
+      });
+      await loadMemories();
+    }
+
+    $("memList").addEventListener("click", async (ev) => {
+      const ap = ev.target.closest("button[data-mem-approve]");
+      const rj = ev.target.closest("button[data-mem-reject]");
+      try {
+        if (ap) {
+          await api(`/api/memory/${encodeURIComponent(ap.getAttribute("data-mem-approve"))}/approve`, { method: "POST" });
+          await loadMemories();
+        } else if (rj) {
+          await api(`/api/memory/${encodeURIComponent(rj.getAttribute("data-mem-reject"))}/reject`, { method: "POST" });
+          await loadMemories();
+        }
+      } catch (e) {
+        alert(e.message);
+      }
+    });
+
+    async function loadTriggers() {
+      const { data } = await api("/api/triggers");
+      $("trgOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function addCronTrigger() {
+      const { data } = await api("/api/triggers/cron", {
+        method: "POST",
+        body: JSON.stringify({ name: $("trgName").value, expression: $("trgExpr").value, prompt: "Scheduled brief" }),
+      });
+      $("trgOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function tickTriggers() {
+      const { data } = await api("/api/triggers/tick", { method: "POST", body: "{}" });
+      $("trgOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function issueToken() {
+      const { data } = await api("/api/enterprise/token/issue", {
+        method: "POST",
+        body: JSON.stringify({ userId: $("tokUser").value, tenantId: $("tokTenant").value, role: $("tokRole").value }),
+      });
+      $("tokValue").value = data.token;
+      $("tokOut").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function verifyToken() {
+      const { data } = await api("/api/enterprise/token/verify", {
+        method: "POST",
+        body: JSON.stringify({ token: $("tokValue").value.trim() }),
+      });
+      $("tokOut").textContent = JSON.stringify(data, null, 2);
+    }
+
     $("taskRunBtn").onclick = () => runTask().catch(e => alert(e.message));
     $("taskCancelBtn").onclick = () => cancelTask().catch(e => alert(e.message));
     $("toolsBtn").onclick = () => loadTools().catch(e => alert(e.message));
@@ -426,7 +549,15 @@ Read markdown files in the mounted workspace and draft a concise status update.<
     $("ledgerVerifyBtn").onclick = () => verifyLedger().catch(e => alert(e.message));
     $("ledgerCsvBtn").onclick = () => exportLedgerCsv().catch(e => alert(e.message));
     $("rbacBtn").onclick = () => loadRbac().catch(e => alert(e.message));
-    $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions(), loadTools()]).catch(e => alert(e.message));
+    $("memLoadBtn").onclick = () => loadMemories().catch(e => alert(e.message));
+    $("memProposeBtn").onclick = () => proposeMemory().catch(e => alert(e.message));
+    $("memSearchBtn").onclick = () => loadMemories($("memSearch").value.trim()).catch(e => alert(e.message));
+    $("trgLoadBtn").onclick = () => loadTriggers().catch(e => alert(e.message));
+    $("trgAddBtn").onclick = () => addCronTrigger().catch(e => alert(e.message));
+    $("trgTickBtn").onclick = () => tickTriggers().catch(e => alert(e.message));
+    $("tokIssueBtn").onclick = () => issueToken().catch(e => alert(e.message));
+    $("tokVerifyBtn").onclick = () => verifyToken().catch(e => alert(e.message));
+    $("connectBtn").onclick = () => Promise.all([loadHealth(), loadSessions(), loadTools(), loadMemories(), loadTriggers()]).catch(e => alert(e.message));
     $("healthBtn").onclick = () => loadHealth().catch(e => alert(e.message));
     $("verifyBtn").onclick = () => runVerify().catch(e => alert(e.message));
     $("piBtn").onclick = () => assessPi().catch(e => alert(e.message));

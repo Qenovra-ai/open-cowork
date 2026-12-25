@@ -19,15 +19,19 @@ import { buildLineDiff, packageSandboxedArtifact } from "../../../packages/agent
 import { generateOfficeDeliverable, type OfficeDocSpec, type OfficeFormat } from "../../../packages/agent-core/src/office.ts";
 import { runCoworkEvalSuite } from "../../../packages/agent-core/src/evals.ts";
 import { compactContext, type ContextEntry } from "../../../packages/agent-core/src/memory.ts";
+import { MemoryStore, type MemoryStatus } from "../../../packages/agent-core/src/memory-store.ts";
 import {
-  AuditLedger,
   buildEnterpriseProfile,
+  EnterpriseTokenService,
   hasPermission,
   type EnterprisePermission,
   type EnterpriseRole,
 } from "../../../packages/enterprise/src/index.ts";
+import { PersistentAuditLedger } from "../../../packages/enterprise/src/ledger-store.ts";
+import { TokenBucketLimiter } from "../../../packages/enterprise/src/rate-limit.ts";
 import { findChromeBinary, snapshotUrlEphemeral } from "../../../packages/browser-engine/src/index.ts";
 import { nextCronRuns, parseCron } from "../../../packages/trigger-bus/src/index.ts";
+import { TriggerScheduler } from "../../../packages/trigger-bus/src/scheduler.ts";
 import {
   BubblewrapDriver,
   assertAuthorizedSpawnRPC,
@@ -40,6 +44,10 @@ export interface ControlPlaneServerOptions {
   readonly host?: string;
   readonly authToken?: string;
   readonly audit: AuditStore;
+  readonly ledgerDbPath?: string;
+  readonly memoryDbPath?: string;
+  readonly enterpriseSigningSecret?: string;
+  readonly rateLimitPerSec?: number;
   readonly uiHtmlPath?: string;
   readonly allowLoopbackBrowserUnsafe?: boolean;
 }
@@ -206,9 +214,26 @@ export async function startControlPlaneServer(
   const authToken = opts.authToken ?? `ocw_srv_${randomBytes(24).toString("base64url")}`;
   const uiHtmlPath = opts.uiHtmlPath ?? resolve("apps/web/index.html");
   const broker = new MCPBroker();
-  const ledger = new AuditLedger();
+  const ledger = new PersistentAuditLedger(opts.ledgerDbPath ?? ":memory:");
+  const memoryStore = new MemoryStore(opts.memoryDbPath ?? ":memory:");
+  const tokenService = new EnterpriseTokenService(opts.enterpriseSigningSecret);
+  const limiter = new TokenBucketLimiter({
+    capacity: Math.max(20, (opts.rateLimitPerSec ?? 40) * 2),
+    refillPerSec: opts.rateLimitPerSec ?? 40,
+  });
   const sseClients = new Set<ServerResponse>();
   const tasks = new Map<string, LiveTaskState>();
+  const scheduler = new TriggerScheduler(async (job, payload) => {
+    ledger.append({
+      tenantId: job.tenantId,
+      actor: "trigger-scheduler",
+      action: `trigger.${payload.source}.fired`,
+      detail: `Trigger ${job.id} (${job.name}) fired under unattended ceiling`,
+    });
+    const ev = { type: "trigger.fired", triggerId: job.id, name: job.name, source: payload.source, timestamp: payload.timestamp };
+    for (const client of sseClients) client.write(`data: ${JSON.stringify(ev)}\n\n`);
+    return { ok: true, detail: `Executed "${job.name}" (maxUsd=${job.ceiling.maxUsdPerRun}, maxSteps=${job.ceiling.maxStepsPerRun})` };
+  });
   let listenPort = opts.port ?? 4173;
 
   const server = createServer(async (req, res) => {
@@ -237,10 +262,20 @@ export async function startControlPlaneServer(
       return;
     }
 
-    // All API routes require bearer auth (constant-time compare).
+    // All API routes require bearer auth (constant-time compare) and respect rate limits.
     if (pathname.startsWith("/api/")) {
       if (!bearerMatches(req, authToken)) {
         writeJson(res, 401, { error: "ERR_UNAUTHORIZED", message: "Valid Bearer token required." });
+        return;
+      }
+      const rl = limiter.consume(req.socket.remoteAddress ?? "loopback");
+      if (!rl.allowed) {
+        res.writeHead(429, {
+          ...SECURITY_HEADERS,
+          "Content-Type": "application/json; charset=utf-8",
+          "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+        });
+        res.end(JSON.stringify({ error: "ERR_RATE_LIMITED", retryAfterMs: rl.retryAfterMs }));
         return;
       }
     }
@@ -253,7 +288,7 @@ export async function startControlPlaneServer(
         const goCheck = spawnSync("go", ["version"], { encoding: "utf8" });
         writeJson(res, 200, {
           status: sbx.ok ? "ok" : "degraded",
-          version: "3.0.0",
+          version: "4.0.0",
           checks: [
             { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 22, detail: process.version },
             { name: "bubblewrap", ok: sbx.ok, detail: sbx.ok ? "available" : sbx.reason ?? "missing" },
@@ -763,9 +798,199 @@ export async function startControlPlaneServer(
         return;
       }
 
+      if (method === "GET" && pathname === "/api/memory") {
+        const q = parsedUrl.searchParams.get("q") ?? "";
+        const tenantId = parsedUrl.searchParams.get("tenant") ?? undefined;
+        const statusParam = parsedUrl.searchParams.get("status");
+        const status =
+          statusParam === "pending" || statusParam === "approved" || statusParam === "rejected"
+            ? (statusParam as MemoryStatus)
+            : undefined;
+        const entries = q
+          ? memoryStore.search(q, { ...(tenantId ? { tenantId } : {}), includePending: true })
+          : memoryStore.list({ ...(tenantId ? { tenantId } : {}), ...(status ? { status } : {}) });
+        writeJson(res, 200, { entries });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/memory/propose") {
+        const body = JSON.parse(await readBody(req)) as {
+          key?: string;
+          content?: string;
+          tenantId?: string;
+          scope?: "project" | "global";
+          source?: string;
+        };
+        if (typeof body.key !== "string" || typeof body.content !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "key and content strings required." });
+          return;
+        }
+        const entry = memoryStore.propose({
+          key: body.key,
+          content: body.content,
+          ...(body.tenantId ? { tenantId: body.tenantId } : {}),
+          ...(body.scope ? { scope: body.scope } : {}),
+          ...(body.source ? { source: body.source } : {}),
+        });
+        ledger.append({
+          tenantId: entry.tenantId,
+          actor: "control-plane",
+          action: "memory.proposed",
+          detail: `Proposed memory ${entry.id} (${entry.key}) piScore=${entry.piRiskScore}`,
+        });
+        writeJson(res, 201, entry);
+        return;
+      }
+
+      const memApprove = /^\/api\/memory\/([A-Za-z0-9_-]+)\/approve$/.exec(pathname);
+      if (method === "POST" && memApprove?.[1]) {
+        const entry = memoryStore.approve(memApprove[1], "control-plane");
+        ledger.append({
+          tenantId: entry.tenantId,
+          actor: "control-plane",
+          action: "memory.approved",
+          detail: `Approved memory ${entry.id} (${entry.key})`,
+        });
+        writeJson(res, 200, entry);
+        return;
+      }
+
+      const memReject = /^\/api\/memory\/([A-Za-z0-9_-]+)\/reject$/.exec(pathname);
+      if (method === "POST" && memReject?.[1]) {
+        const entry = memoryStore.reject(memReject[1], "control-plane");
+        ledger.append({
+          tenantId: entry.tenantId,
+          actor: "control-plane",
+          action: "memory.rejected",
+          detail: `Rejected memory ${entry.id} (${entry.key})`,
+        });
+        writeJson(res, 200, entry);
+        return;
+      }
+
+      const memDelete = /^\/api\/memory\/([A-Za-z0-9_-]+)$/.exec(pathname);
+      if (method === "DELETE" && memDelete?.[1]) {
+        const deleted = memoryStore.delete(memDelete[1]);
+        if (!deleted) {
+          writeJson(res, 404, { error: "ERR_MEMORY_NOT_FOUND" });
+          return;
+        }
+        ledger.append({
+          tenantId: "default",
+          actor: "control-plane",
+          action: "memory.deleted",
+          detail: `Deleted memory ${memDelete[1]}`,
+        });
+        writeJson(res, 200, { deleted: true, id: memDelete[1] });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/triggers") {
+        writeJson(res, 200, {
+          jobs: scheduler.list(),
+          history: scheduler.getHistory(30),
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/triggers/cron") {
+        const body = JSON.parse(await readBody(req)) as {
+          name?: string;
+          expression?: string;
+          prompt?: string;
+          tenantId?: string;
+          maxUsd?: number;
+          maxSteps?: number;
+        };
+        if (typeof body.expression !== "string" || typeof body.prompt !== "string" || !body.prompt.trim()) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "expression and prompt required." });
+          return;
+        }
+        const job = scheduler.registerCron({
+          name: body.name ?? "cron-job",
+          expression: body.expression,
+          prompt: body.prompt,
+          ...(body.tenantId ? { tenantId: body.tenantId } : {}),
+          ...(typeof body.maxUsd === "number" ? { maxUsd: body.maxUsd } : {}),
+          ...(typeof body.maxSteps === "number" ? { maxSteps: body.maxSteps } : {}),
+        });
+        ledger.append({
+          tenantId: job.tenantId,
+          actor: "control-plane",
+          action: "trigger.registered",
+          detail: `Registered cron trigger ${job.id} (${job.expression})`,
+        });
+        writeJson(res, 201, job);
+        return;
+      }
+
+      const trigDel = /^\/api\/triggers\/([A-Za-z0-9_-]+)$/.exec(pathname);
+      if (method === "DELETE" && trigDel?.[1]) {
+        const removed = scheduler.remove(trigDel[1]);
+        if (!removed) {
+          writeJson(res, 404, { error: "ERR_TRIGGER_NOT_FOUND" });
+          return;
+        }
+        writeJson(res, 200, { removed: true, id: trigDel[1] });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/triggers/tick") {
+        const body = JSON.parse((await readBody(req)) || "{}") as { atIso?: string };
+        const when = body.atIso ? new Date(body.atIso) : new Date();
+        if (Number.isNaN(when.getTime())) {
+          writeJson(res, 400, { error: "ERR_INVALID_DATE", message: "Invalid atIso timestamp." });
+          return;
+        }
+        const ran = await scheduler.tick(when);
+        writeJson(res, 200, { tickedAt: when.toISOString(), ran });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/enterprise/token/issue") {
+        const body = JSON.parse(await readBody(req)) as {
+          userId?: string;
+          tenantId?: string;
+          role?: EnterpriseRole;
+          ttlMs?: number;
+          maxUsd?: number;
+        };
+        const validRoles = new Set<EnterpriseRole>(["viewer", "operator", "auditor", "admin"]);
+        if (!body.userId || !body.tenantId || !body.role || !validRoles.has(body.role)) {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "userId, tenantId, and valid role required." });
+          return;
+        }
+        const issued = tokenService.issue({
+          userId: body.userId,
+          tenantId: body.tenantId,
+          role: body.role,
+          ...(typeof body.ttlMs === "number" ? { ttlMs: body.ttlMs } : {}),
+          ...(typeof body.maxUsd === "number" ? { maxUsd: body.maxUsd } : {}),
+        });
+        ledger.append({
+          tenantId: body.tenantId,
+          actor: "control-plane",
+          action: "token.issued",
+          detail: `Issued ${body.role} token jti=${issued.claims.jti} for ${body.userId}`,
+        });
+        writeJson(res, 201, issued);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/enterprise/token/verify") {
+        const body = JSON.parse(await readBody(req)) as { token?: string };
+        if (typeof body.token !== "string") {
+          writeJson(res, 400, { error: "ERR_INVALID_BODY", message: "token string required." });
+          return;
+        }
+        const claims = tokenService.verify(body.token);
+        writeJson(res, 200, { valid: true, claims });
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/parity") {
         writeJson(res, 200, {
-          version: "3.0.0",
+          version: "4.0.0",
           comparedAgainst: "Claude Cowork (Dec 2026)",
           summary: { ahead: 8, parity: 5, trailing: 1 },
           toolsCount: CORE_TOOL_DEFINITIONS.length,
@@ -794,14 +1019,20 @@ export async function startControlPlaneServer(
         writeJson(res, 400, { error: "ERR_INVALID_JSON", message: "Malformed JSON request body." });
       } else if (msg === "ERR_BODY_TOO_LARGE") {
         writeJson(res, 413, { error: "ERR_BODY_TOO_LARGE", message: "Request body exceeds limit." });
-      } else if (msg.startsWith("ERR_BROWSER_SSRF_BLOCKED:")) {
-        writeJson(res, 403, { error: "ERR_BROWSER_SSRF_BLOCKED", message: msg });
+      } else if (msg.startsWith("ERR_BROWSER_SSRF_BLOCKED:") || msg.startsWith("ERR_MEMORY_POISONING:")) {
+        writeJson(res, 403, { error: msg.split(":")[0], message: msg });
+      } else if (msg.startsWith("ERR_TOKEN_")) {
+        writeJson(res, 401, { error: msg.split(":")[0], message: msg });
+      } else if (msg.startsWith("ERR_MEMORY_NOT_FOUND:") || msg.startsWith("ERR_TRIGGER_NOT_FOUND:")) {
+        writeJson(res, 404, { error: msg.split(":")[0], message: msg });
       } else if (
         msg.startsWith("ERR_BROWSER_URL_INVALID:") ||
         msg.startsWith("ERR_BROWSER_PROTOCOL:") ||
         msg.startsWith("ERR_OFFICE_FORMAT_INVALID:") ||
         msg.startsWith("ERR_OFFICE_FILENAME_INVALID:") ||
-        msg.startsWith("ERR_CRON_INVALID:")
+        msg.startsWith("ERR_CRON_INVALID:") ||
+        msg.startsWith("ERR_MEMORY_INVALID:") ||
+        msg.startsWith("ERR_MEMORY_TOO_LARGE:")
       ) {
         writeJson(res, 400, { error: msg.split(":")[0], message: msg });
       } else {
@@ -828,6 +1059,8 @@ export async function startControlPlaneServer(
       for (const c of sseClients) c.end();
       sseClients.clear();
       await new Promise<void>((r) => server.close(() => r()));
+      ledger.close();
+      memoryStore.close();
     },
   };
 }

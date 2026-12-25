@@ -5,7 +5,7 @@
 **Open-source, model-agnostic, multi-key hardened AI coworker.**  
 Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browser · Sandboxed Office/PDF · Zero external dependencies.
 
-[![Release](https://img.shields.io/badge/release-v3.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
+[![Release](https://img.shields.io/badge/release-v4.0.0-238636?style=flat-square)](https://github.com/Qenovra-ai/open-cowork/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-58a6ff?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20%7C%200%20go%20%7C%200%20rust-8957e5?style=flat-square)](#architecture)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-339933?style=flat-square)](package.json)
@@ -26,7 +26,7 @@ Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browse
 The entire monorepo runs with **zero external npm packages, zero external Go modules, and zero external Rust crates** — relying exclusively on Node.js 22 built-ins (`--experimental-strip-types`, `node:sqlite`, `node:crypto` Ed25519, `WebSocket`), Go 1.24 stdlib, Rust stdlib, and Python 3.12 stdlib.
 
 > [!NOTE]
-> **Desktop App Status (Honest Snapshot):** `v3.0.0` ships a working **CLI**, **loopback Control-Plane HTTP/SSE server**, **browser-based Web UI** (`apps/web/index.html`), **Enterprise RBAC/token/hash-chained audit ledger**, **Ed25519 plugin signing**, **Dual-LLM quarantine & built-in eval harness**, **hardened seccomp/Docker/K8s manifests**, cross-platform **Go egress-proxy binaries**, and **portable Windows/macOS/Linux desktop bundles + Linux `.deb`** via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
+> **Desktop App Status (Honest Snapshot):** `v4.0.0` ships a working **CLI**, **loopback Control-Plane HTTP/SSE server** with **token-bucket rate limiting**, **real sandboxed MCP stdio JSON-RPC 2.0 client**, **durable `0600` SQLite hash-chained audit ledger**, **approval-gated long-term memory store**, **runtime cron/webhook TriggerScheduler**, **Enterprise RBAC/token minting**, **Ed25519 plugin signing**, **Dual-LLM quarantine & built-in eval harness**, **hardened seccomp/Docker/K8s manifests**, cross-platform **Go egress-proxy binaries**, and **portable desktop bundles + Linux `.deb`** via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
 
 ---
 
@@ -163,6 +163,9 @@ pnpm run serve
 | `pnpm run cli plugin sign <dir> --key <priv> --pub <pub>` | Signs all plugin files into `plugin.sig.json` using Ed25519. |
 | `pnpm run cli plugin verify <dir> [--trust <fp>]` | Verifies Ed25519 signature, file hashes, and optional trusted signer fingerprint. |
 | `pnpm run cli mcp hash <tools.json>` | Computes the canonical SHA-256 hash used to pin MCP tool schemas. |
+| `pnpm run cli mcp probe <cmd> [args...] [--pin <hash>] [--bwrap]` | Connects to a live stdio MCP server via JSON-RPC 2.0, prints schema hash, and enforces optional `--pin`. |
+| `pnpm run cli ledger verify [--db <path>]` | Verifies the persistent `0600` SQLite SHA-256 hash-chained audit ledger offline. |
+| `pnpm run cli memory list\|search <query> [--db <path>]` | Lists or searches approval-gated persistent long-term memory entries. |
 | `pnpm run cli run --policy <file>` | Runs an agent task with automatic Go capability proxy launch. |
 | `pnpm run cli session ...` | Manages stored `0600` SQLite sessions and cascade deletion. |
 
@@ -198,7 +201,7 @@ pnpm run serve
 
 ## Verification & Security Audit
 
-`v1.0.1` completed a full manual AppSec audit + static analysis pass remediating **10 findings (`SEC-01`–`SEC-10`: `5 HIGH`, `5 MEDIUM`)**, `v2.0.0` expanded to 13/13 built-in tools + SSE streaming + styled Office/PDF, and `v3.0.0` adds Dual-LLM quarantine, deep PI decoding/homoglyph defense, `0600` SQLite checkpoints + auto-compaction, Enterprise RBAC/tokens/hash-chained audit ledger, Ed25519 plugin signing, built-in adversarial evals, and hardened `seccomp`/Docker/K8s manifests.
+`v1.0.1` remediated **10 findings (`SEC-01`–`SEC-10`: `5 HIGH`, `5 MEDIUM`)**, `v2.0.0` delivered 13/13 tools + SSE streaming + styled Office/PDF, `v3.0.0` added Dual-LLM quarantine, deep PI defense, RBAC/tokens, Ed25519 signing, evals & seccomp/Docker/K8s manifests, and `v4.0.0` adds a real sandboxed MCP stdio JSON-RPC 2.0 client, durable SQLite hash-chained audit ledger, approval-gated persistent memory, runtime TriggerScheduler, and LRU token-bucket rate limiting.
 
 | Check | Result |
 | :--- | :--- |
@@ -206,8 +209,8 @@ pnpm run serve
 | `cargo clippy --all-targets -- -D warnings` | Clean |
 | `pnpm run test:proxy` (`go test -v -race ./...`) | Run `pnpm run test` to verify locally |
 | `pnpm run test:rust` (`cargo test`) | Run `pnpm run test` to verify locally |
-| `pnpm run test:redteam` (Node 22) | Includes `v100`, `v200-cowork`, `v300-enterprise`, `audit-fixes`, `parity`, `windows-stack` |
-| CLI gates (`doctor`, `sandbox:verify`, `eval`, `plugin scan`) | All enforced in CI |
+| `pnpm run test:redteam` (Node 22) | Includes `v100`, `v200-cowork`, `v300-enterprise`, `v400-platform`, `audit-fixes`, `parity`, `windows-stack` |
+| CLI gates (`doctor`, `sandbox:verify`, `eval`, `plugin scan`, `mcp probe`, `ledger verify`) | All enforced |
 
 Read the full report: [38-security-audit-report.md](docs/06-security-and-ops/38-security-audit-report.md) · Disclosure policy: [SECURITY.md](SECURITY.md)
 

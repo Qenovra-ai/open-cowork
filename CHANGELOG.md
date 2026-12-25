@@ -2,6 +2,16 @@
 
 All notable changes to OpenCowork follow Semantic Versioning (`SemVer 2.0.0`).
 
+## `4.0.0` (2026-12-25)
+
+- **Production Platform Runtime (`v4.0.0`, zero external dependencies preserved):**
+  - **Real Sandboxed MCP Stdio JSON-RPC 2.0 Client (`packages/mcp-broker/src/stdio-client.ts`):** Spawns local MCP stdio servers (optionally wrapped in `bubblewrap`), negotiates `initialize` / `tools/list` / `tools/call`, enforces timeouts & `4 MiB` stdout buffer caps, pins/verifies live SHA-256 schema hashes on connect (`ERR_MCP_SCHEMA_DRIFT`), and wraps every tool result in a nonce-escaped `untrusted_data` envelope.
+  - **Durable `0600` SQLite Hash-Chained Audit Ledger (`packages/enterprise/src/ledger-store.ts`):** `PersistentAuditLedger` persists the sequential SHA-256 chain across restarts (`WAL` + `secure_delete=ON`), supports tenant filtering/CSV/JSONL/compliance bundle exports, and detects external SQL tampering immediately.
+  - **Persistent Approval-Gated Long-Term Memory (`packages/agent-core/src/memory-store.ts`):** `0600` SQLite WAL `MemoryStore` screens every proposal via `assessPromptInjection()` (rejecting high-risk poisoning with `ERR_MEMORY_POISONING`), holds untrusted entries in `pending` until explicit `approve()`, and provides keyword-scored tenant search, Markdown export, and `VACUUM` purge.
+  - **Runtime Trigger Scheduler (`packages/trigger-bus/src/scheduler.ts`):** `TriggerScheduler` registers cron & HMAC-SHA256 webhook jobs under immutable unattended permission ceilings, prevents overlapping runs (`skipped_overlap`), deduplicates per UTC minute, supports pause/resume, and records bounded run history.
+  - **Bounded LRU Token-Bucket Rate Limiter (`packages/enterprise/src/rate-limit.ts`):** Protects Control Plane `/api/*` routes with `429 ERR_RATE_LIMITED` + `Retry-After` and capped bucket cardinality.
+  - **Control Plane v4.0.0 APIs, CLI & UI (`apps/cli/src/server.ts`, `apps/cli/src/main.ts`, `apps/web/index.html`):** Added `GET /api/memory`, `POST /api/memory/propose`, `POST /api/memory/:id/approve|reject`, `DELETE /api/memory/:id`, `GET /api/triggers`, `POST /api/triggers/cron`, `DELETE /api/triggers/:id`, `POST /api/triggers/tick`, `POST /api/enterprise/token/issue|verify`, CLI commands `opencowork mcp probe`, `opencowork ledger verify`, `opencowork memory list|search`, persistent `--ledger` & `--memory` flags on `serve`, and XSS-safe UI panels.
+
 ## `3.0.0` (2026-12-25)
 
 - **Enterprise Hardening, Dual-LLM Quarantine, Signing & Evaluation Harness (`v3.0.0`, zero external dependencies preserved):**
