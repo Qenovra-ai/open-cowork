@@ -13,7 +13,7 @@ Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browse
 [![Rust](https://img.shields.io/badge/rust-forbid(unsafe__code)-dea584?style=flat-square)](apps/desktop/src-tauri/src/lib.rs)
 [![Tools](https://img.shields.io/badge/built--in%20tools-13%20sandboxed-3fb950?style=flat-square)](#core-capabilities)
 
-[Quickstart](#quickstart) · [Architecture](#architecture) · [Why OpenCowork?](#why-opencowork) · [Modules](#module-status) · [CLI Reference](#cli-reference) · [Security](#verification--security-audit) · [Docs](docs/README.md)
+[Screenshots](#screenshots) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Why OpenCowork?](#why-opencowork) · [Modules](#module-status) · [CLI Reference](#cli-reference) · [Security](#verification--security-audit) · [Docs](docs/README.md)
 
 </div>
 
@@ -26,7 +26,83 @@ Zero-root-mount sandboxing · Host-only credential injection · Ephemeral browse
 The entire monorepo runs with **zero external npm packages, zero external Go modules, and zero external Rust crates** — relying exclusively on Node.js 22 built-ins (`--experimental-strip-types`, `node:sqlite`, `node:crypto` Ed25519, `WebSocket`), Go 1.24 stdlib, Rust stdlib, and Python 3.12 stdlib.
 
 > [!NOTE]
-> **Desktop App Status (Honest Snapshot):** `v5.0.0` ships a **Claude Cowork-style 3-pane desktop workspace UI** (`apps/web/index.html`, warm light/dark mode, zero external CDNs, collapsible sidebar + right Inspector, Projects, Scheduled, Customize, Memory, Settings & Security, slash commands, file uploads/downloads, live Office/PDF/HTML deliverables, side-panel browser), **real sandboxed MCP stdio JSON-RPC 2.0 client**, **durable `0600` SQLite hash-chained audit ledger**, **approval-gated memory store**, **TriggerScheduler**, **Ed25519 plugin signing**, **Dual-LLM quarantine & eval harness**, **hardened seccomp/Docker/K8s manifests**, and portable desktop bundles via GitHub Release CI. **Code-signed native installers (`.msi`/`.dmg`), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
+> **Desktop App Status (Honest Snapshot):** `v5.1.1` ships a **Claude Cowork-style 3-pane glassmorphic desktop workspace UI** (`apps/web/index.html`, warm Frosted Alabaster light + Smoked Obsidian Glass dark mode, zero external CDNs, collapsible sidebar + right Inspector, Projects, Scheduled, Customize, Memory, Settings & Security, slash commands, file uploads/downloads, live Office/PDF/HTML deliverables, side-panel browser), **real sandboxed MCP stdio JSON-RPC 2.0 client**, **durable `0600` SQLite hash-chained audit ledger**, **approval-gated memory store**, **TriggerScheduler**, **Ed25519 plugin signing**, **Dual-LLM quarantine & eval harness**, **hardened seccomp/Docker/K8s manifests**, and **Windows NSIS Setup `.exe` (`OpenCowork-Setup-5.1.1-windows-x64.exe`) + portable desktop bundles** via GitHub Release CI. **Code-signed native installers (EV / Azure Artifact Signing), live `/dev/kvm` MicroVM boot tests, OS-level Computer Use, and ML-trained PI classifiers are not included.**
+
+---
+
+## Screenshots
+
+Captured directly from a live local **OpenCowork `v5.1.1`** instance (`1440×900`, `apps/web/index.html`, zero external CDNs). Click any image to view full resolution.
+
+### Workspace (Light & Dark Glassmorphism)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/01-workspace-light.png"><img src="docs/assets/screenshots/01-workspace-light.png" alt="OpenCowork Workspace — Frosted Alabaster Light Theme" /></a>
+      <br /><sub><b>Workspace — Light Theme (Frosted Alabaster)</b><br/>3-pane layout, slash-command launcher &amp; Files inspector</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/02-workspace-dark.png"><img src="docs/assets/screenshots/02-workspace-dark.png" alt="OpenCowork Workspace — Smoked Obsidian Glass Dark Theme" /></a>
+      <br /><sub><b>Workspace — Dark Theme (Smoked Obsidian Glass)</b><br/>Completed <code>/brief</code> task, deliverable card &amp; Safety Posture</sub>
+    </td>
+  </tr>
+</table>
+
+### Deliverables &amp; Connect Flow
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/03-outputs-preview-dark.png"><img src="docs/assets/screenshots/03-outputs-preview-dark.png" alt="OpenCowork Outputs Inspector — Office/PDF, Unified Diff, and Sandboxed HTML Artifact" /></a>
+      <br /><sub><b>Outputs Inspector (Dark)</b><br/>Sandboxed DOCX/XLSX/PPTX/PDF generator, diff &amp; CSP <code>connect-src 'none'</code> preview</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/10-connect-modal-dark.png"><img src="docs/assets/screenshots/10-connect-modal-dark.png" alt="OpenCowork Connect Modal — Glassmorphic Bearer Auth Dialog" /></a>
+      <br /><sub><b>Connect Modal (Dark)</b><br/>Ephemeral loopback Bearer token dialog stored only in <code>sessionStorage</code></sub>
+    </td>
+  </tr>
+</table>
+
+### Projects &amp; Scheduled Automation
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/04-projects-light.png"><img src="docs/assets/screenshots/04-projects-light.png" alt="OpenCowork Projects View" /></a>
+      <br /><sub><b>Projects</b><br/>Scoped folders, custom instructions &amp; default permission modes</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/05-scheduled-light.png"><img src="docs/assets/screenshots/05-scheduled-light.png" alt="OpenCowork Scheduled Tasks View" /></a>
+      <br /><sub><b>Scheduled Tasks &amp; File Preview</b><br/>5-field UTC cron jobs with unattended ceilings &amp; safe CSV preview</sub>
+    </td>
+  </tr>
+</table>
+
+### Customize, Plugins &amp; Persistent Memory
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/06-customize-light.png"><img src="docs/assets/screenshots/06-customize-light.png" alt="OpenCowork Customize View — Plugins, 13 Tools, SKILL Scanner, and MCP Pinning" /></a>
+      <br /><sub><b>Customize &amp; Context Inspector</b><br/><code>weekly-brief</code> plugin, 13-tool registry, <code>SCAN-01..06</code> &amp; pinned MCP hashes</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/07-memory-light.png"><img src="docs/assets/screenshots/07-memory-light.png" alt="OpenCowork Persistent Memory and Ephemeral Browser Inspector" /></a>
+      <br /><sub><b>Memory &amp; Ephemeral Browser Inspector</b><br/>Approval-gated memory queue &amp; SSRF-guarded Chrome snapshot panel</sub>
+    </td>
+  </tr>
+</table>
+
+### Settings, Security &amp; Enterprise Governance
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/08-settings-security-dark.png"><img src="docs/assets/screenshots/08-settings-security-dark.png" alt="OpenCowork Settings and Security View — Health, Evals, and Audit Ledger" /></a>
+      <br /><sub><b>Settings &amp; Security (Dark)</b><br/>Live health checks, <code>27/27</code> eval harness &amp; valid hash-chained audit ledger</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/09-settings-enterprise-light.png"><img src="docs/assets/screenshots/09-settings-enterprise-light.png" alt="OpenCowork Enterprise RBAC Matrix, Virtual Token Issuer, and Sessions" /></a>
+      <br /><sub><b>Enterprise Governance (Light)</b><br/>RBAC matrix, ZDR profiles, HMAC virtual token issuer &amp; SQLite WAL sessions</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
